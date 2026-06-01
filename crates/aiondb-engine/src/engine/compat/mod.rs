@@ -19,6 +19,12 @@ mod plpgsql_adapter;
 pub(in crate::engine) mod router_helpers;
 #[path = "../compat_runtime/rules.rs"]
 mod rules;
+mod compat_aggregates;
+mod compat_matview;
+mod compat_drop_objects;
+mod compat_roles;
+mod compat_statistics;
+mod compat_type_signatures;
 mod session_compat;
 mod statement_rewrite;
 mod type_tracking;
@@ -28,6 +34,25 @@ mod typed_table;
 mod types;
 
 pub(in crate::engine) use misc::physical_database_schema_name;
+pub(in crate::engine) use compat_aggregates::{
+    classify_compat_aggregate_rewrite, parse_drop_aggregate_name,
+};
+pub(in crate::engine) use compat_matview::{
+    extract_matview_source, is_drop_materialized_view_statement, parse_refresh_materialized_view,
+};
+pub(in crate::engine) use compat_drop_objects::{
+    parse_drop_function_cascade_name, parse_drop_if_exists_sql_tail, parse_drop_type_or_domain_name,
+};
+pub(in crate::engine) use compat_roles::{
+    parse_compat_revoke_role_option, parse_drop_role_names, parse_granted_by_role,
+    role_membership_has_admin_option,
+};
+pub(in crate::engine) use compat_type_signatures::{
+    parse_drop_aggregate_if_exists_signature, parse_drop_cast_if_exists_types,
+    parse_drop_function_if_exists_signature, ParsedCompatTypeRef,
+};
+use compat_matview::find_matview_query_end;
+use compat_statistics::{split_statistics_key_items, statistics_key_is_expression};
 pub(super) use session_compat::{
     credential_auth_method, seed_startup_session_variables, startup_auth_method,
 };
@@ -44,7 +69,6 @@ pub(super) use aiondb_pg_compat::scan::{
     parse_string_literal, replace_ascii_case_insensitive_all, skip_sql_whitespace,
     strip_compat_word_ci, trim_compat_statement, upsert_option,
 };
-
 use std::{
     cell::Cell,
     collections::{hash_map::DefaultHasher, BTreeSet, HashMap},
@@ -108,11 +132,6 @@ pub(super) const WITH_DML_RULE_ERROR_PREFIX: &str = "__aiondb_with_dml_rule_erro
 
 pub(super) fn parse_compat_fetch_portal_name(statement_sql: &str) -> Option<String> {
     statement_rewrite::parse_compat_cursor_fetch(statement_sql).map(|fetch| fetch.portal_name)
-}
-
-#[allow(dead_code)]
-pub(super) fn is_well_formed_compat_cursor_declare(statement_sql: &str) -> bool {
-    statement_rewrite::parse_compat_cursor_declare(statement_sql).is_some()
 }
 
 pub(super) fn unsupported_compat_command(command: &str) -> DbError {
@@ -1176,436 +1195,6 @@ pub(super) fn parse_type_reference(sql: &str, cursor: &mut usize) -> Option<Stri
     Some(type_name)
 }
 
-fn parse_drop_role_names(statement_sql: &str) -> Option<(Vec<String>, bool)> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    if consume_word_ci(sql, &mut cursor, "role").is_none()
-        && consume_word_ci(sql, &mut cursor, "user").is_none()
-        && consume_word_ci(sql, &mut cursor, "group").is_none()
-    {
-        return None;
-    }
-    let if_exists = if consume_word_ci(sql, &mut cursor, "if").is_some() {
-        consume_word_ci(sql, &mut cursor, "exists")?;
-        true
-    } else {
-        false
-    };
-
-    let mut role_names = Vec::new();
-    loop {
-        role_names.push(parse_identifier_part(sql, &mut cursor)?);
-        skip_sql_whitespace(sql, &mut cursor);
-        if sql.get(cursor..)?.starts_with(',') {
-            cursor += 1;
-            continue;
-        }
-        break;
-    }
-    skip_sql_whitespace(sql, &mut cursor);
-    if cursor != sql.len() {
-        return None;
-    }
-    Some((role_names, if_exists))
-}
-
-fn parse_drop_type_or_domain_name(
-    statement_sql: &str,
-    target: &str,
-) -> Option<ParsedCompatDropTypeOrDomain> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, target)?;
-    let if_exists = if consume_word_ci(sql, &mut cursor, "if").is_some() {
-        consume_word_ci(sql, &mut cursor, "exists")?;
-        true
-    } else {
-        false
-    };
-
-    let mut schema_name = None;
-    let mut object_name = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..)?.starts_with('.') {
-        schema_name = Some(object_name);
-        cursor += 1;
-        object_name = parse_identifier_part(sql, &mut cursor)?;
-    }
-
-    // Accept optional trailing clauses and comma-separated names.  For
-    // compatibility tracking we only need the first object name.
-    let tail = sql.get(cursor..).unwrap_or_default();
-    let cascade = find_ascii_case_insensitive(tail, "cascade").is_some();
-    Some(ParsedCompatDropTypeOrDomain {
-        schema_name: schema_name.map(|name| name.to_ascii_lowercase()),
-        object_name: object_name.to_ascii_lowercase(),
-        if_exists,
-        cascade,
-    })
-}
-
-#[allow(dead_code)]
-fn parse_role_membership_granted_by_dependency(
-    statement_sql: &str,
-) -> Option<CompatRoleMembershipDependency> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "grant")?;
-    let granted_role = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..)?.starts_with(',') {
-        return None;
-    }
-    consume_word_ci(sql, &mut cursor, "to")?;
-    let grantee = parse_identifier_part(sql, &mut cursor)?;
-
-    let granted_by_pos = find_ascii_case_insensitive(sql, "granted by")?;
-    cursor = granted_by_pos;
-    consume_word_ci(sql, &mut cursor, "granted")?;
-    consume_word_ci(sql, &mut cursor, "by")?;
-    let grantor = parse_identifier_part(sql, &mut cursor)?;
-
-    Some(CompatRoleMembershipDependency {
-        grantor,
-        grantee,
-        granted_role,
-    })
-}
-
-fn role_membership_has_admin_option(statement_sql: &str) -> bool {
-    let sql = trim_compat_statement(statement_sql);
-    find_ascii_case_insensitive(sql, "with admin option").is_some()
-}
-
-#[allow(dead_code)]
-fn parse_granted_by_role(statement_sql: &str) -> Option<String> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = find_ascii_case_insensitive(sql, "granted by")?;
-    consume_word_ci(sql, &mut cursor, "granted")?;
-    consume_word_ci(sql, &mut cursor, "by")?;
-    parse_identifier_part(sql, &mut cursor)
-}
-
-fn parse_compat_revoke_role_option(statement_sql: &str) -> Option<ParsedCompatRevokeRoleOption> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "revoke")?;
-
-    let option_kind = parse_identifier_part(sql, &mut cursor)?;
-    if !option_kind.eq_ignore_ascii_case("admin")
-        && !option_kind.eq_ignore_ascii_case("grant")
-        && !option_kind.eq_ignore_ascii_case("inherit")
-        && !option_kind.eq_ignore_ascii_case("set")
-    {
-        return None;
-    }
-    consume_word_ci(sql, &mut cursor, "option")?;
-    consume_word_ci(sql, &mut cursor, "for")?;
-    let granted_role = parse_identifier_part(sql, &mut cursor)?;
-    consume_word_ci(sql, &mut cursor, "from")?;
-    let grantee = parse_identifier_part(sql, &mut cursor)?;
-
-    let mut grantor = None;
-    if let Some(granted_by_pos) = find_ascii_case_insensitive(sql, "granted by") {
-        cursor = granted_by_pos;
-        consume_word_ci(sql, &mut cursor, "granted")?;
-        consume_word_ci(sql, &mut cursor, "by")?;
-        grantor = Some(parse_identifier_part(sql, &mut cursor)?);
-    }
-
-    let cascade = parse_identifier_part(sql, &mut cursor)
-        .is_some_and(|word| word.eq_ignore_ascii_case("cascade"));
-    Some(ParsedCompatRevokeRoleOption {
-        granted_role,
-        grantee,
-        grantor,
-        cascade,
-    })
-}
-
-#[allow(dead_code)]
-fn parse_drop_function_cascade_name(statement_sql: &str) -> Option<String> {
-    let sql = statement_sql.trim();
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, "function")?;
-    let _ = consume_word_ci(sql, &mut cursor, "if").and_then(|()| {
-        consume_word_ci(sql, &mut cursor, "exists")?;
-        Some(())
-    });
-    let function_name = parse_type_reference(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..)?.starts_with('(') {
-        let mut depth = 0usize;
-        while cursor < sql.len() {
-            let ch = sql[cursor..].chars().next()?;
-            cursor += ch.len_utf8();
-            if ch == '(' {
-                depth += 1;
-            } else if ch == ')' {
-                depth = depth.saturating_sub(1);
-                if depth == 0 {
-                    break;
-                }
-            }
-        }
-    }
-    find_ascii_case_insensitive(sql, " cascade")?;
-    Some(function_name.to_ascii_lowercase())
-}
-
-fn parse_qualified_type_reference(sql: &str, cursor: &mut usize) -> Option<ParsedCompatTypeRef> {
-    let mut schema_name = None;
-    let mut type_name = parse_identifier_part(sql, cursor)?;
-    skip_sql_whitespace(sql, cursor);
-    if sql.get(*cursor..)?.starts_with('.') {
-        schema_name = Some(type_name.to_ascii_lowercase());
-        *cursor += 1;
-        type_name = parse_identifier_part(sql, cursor)?;
-        skip_sql_whitespace(sql, cursor);
-    }
-    while sql.get(*cursor..).is_some_and(|rest| rest.starts_with('[')) {
-        *cursor += 1;
-        skip_sql_whitespace(sql, cursor);
-        while *cursor < sql.len() {
-            let ch = sql[*cursor..].chars().next()?;
-            if ch == ']' {
-                *cursor += 1;
-                break;
-            }
-            *cursor += ch.len_utf8();
-        }
-        type_name.push_str("[]");
-        skip_sql_whitespace(sql, cursor);
-    }
-    Some(ParsedCompatTypeRef {
-        schema_name,
-        type_name: type_name.to_ascii_lowercase(),
-    })
-}
-
-fn parse_type_ref_list_until_rparen(
-    sql: &str,
-    cursor: &mut usize,
-    allow_none: bool,
-) -> Option<Vec<ParsedCompatTypeRef>> {
-    let mut refs = Vec::new();
-    skip_sql_whitespace(sql, cursor);
-    if !sql.get(*cursor..)?.starts_with('(') {
-        return None;
-    }
-    *cursor += 1;
-    loop {
-        skip_sql_whitespace(sql, cursor);
-        if sql.get(*cursor..).is_some_and(|rest| rest.starts_with(')')) {
-            *cursor += 1;
-            break;
-        }
-        if sql.get(*cursor..).is_some_and(|rest| rest.starts_with('*')) {
-            *cursor += 1;
-            skip_sql_whitespace(sql, cursor);
-            if sql.get(*cursor..).is_some_and(|rest| rest.starts_with(')')) {
-                *cursor += 1;
-                break;
-            }
-            return None;
-        }
-        let start = *cursor;
-        let parsed = parse_qualified_type_reference(sql, cursor).or_else(|| {
-            // In operator signatures unary arguments can be `NONE`.
-            if allow_none {
-                let token = parse_identifier_part(sql, cursor)?;
-                if token.eq_ignore_ascii_case("none") {
-                    return Some(ParsedCompatTypeRef {
-                        schema_name: None,
-                        type_name: "none".to_owned(),
-                    });
-                }
-            }
-            None
-        });
-        if let Some(type_ref) = parsed {
-            if type_ref.type_name != "none" {
-                refs.push(type_ref);
-            }
-        } else if *cursor == start {
-            return None;
-        }
-        skip_sql_whitespace(sql, cursor);
-        if sql.get(*cursor..).is_some_and(|rest| rest.starts_with(',')) {
-            *cursor += 1;
-            continue;
-        }
-        if sql.get(*cursor..).is_some_and(|rest| rest.starts_with(')')) {
-            *cursor += 1;
-            break;
-        }
-        return None;
-    }
-    Some(refs)
-}
-
-fn parse_drop_function_if_exists_signature(
-    statement_sql: &str,
-) -> Option<(String, Vec<ParsedCompatTypeRef>)> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, "function")?;
-    consume_word_ci(sql, &mut cursor, "if")?;
-    consume_word_ci(sql, &mut cursor, "exists")?;
-    let function_name = parse_type_reference(sql, &mut cursor)?.to_ascii_lowercase();
-    let arg_types = parse_type_ref_list_until_rparen(sql, &mut cursor, false).unwrap_or_default();
-    Some((function_name, arg_types))
-}
-
-fn parse_drop_aggregate_if_exists_signature(
-    statement_sql: &str,
-) -> Option<(String, Vec<ParsedCompatTypeRef>)> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, "aggregate")?;
-    consume_word_ci(sql, &mut cursor, "if")?;
-    consume_word_ci(sql, &mut cursor, "exists")?;
-    let mut aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..).is_some_and(|rest| rest.starts_with('.')) {
-        cursor += 1;
-        aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    }
-    let arg_types = parse_type_ref_list_until_rparen(sql, &mut cursor, false).unwrap_or_default();
-    Some((aggregate_name.to_ascii_lowercase(), arg_types))
-}
-
-fn parse_create_aggregate_name(statement_sql: &str) -> Option<String> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "create")?;
-    consume_word_ci(sql, &mut cursor, "aggregate")?;
-    let mut aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..).is_some_and(|tail| tail.starts_with('.')) {
-        cursor += 1;
-        aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    }
-    Some(aggregate_name.to_ascii_lowercase())
-}
-
-fn split_top_level_comma_items(sql: &str) -> Option<Vec<String>> {
-    let mut items = Vec::new();
-    let mut start = 0usize;
-    let mut cursor = 0usize;
-    let mut depth = 0u32;
-    let mut in_single_quote = false;
-    let mut in_double_quote = false;
-    let bytes = sql.as_bytes();
-
-    while cursor < bytes.len() {
-        let ch = bytes[cursor];
-        if in_single_quote {
-            if ch == b'\'' {
-                if cursor + 1 < bytes.len() && bytes[cursor + 1] == b'\'' {
-                    cursor += 2;
-                    continue;
-                }
-                in_single_quote = false;
-            }
-            cursor += 1;
-            continue;
-        }
-        if in_double_quote {
-            if ch == b'"' {
-                in_double_quote = false;
-            }
-            cursor += 1;
-            continue;
-        }
-
-        match ch {
-            b'\'' => {
-                in_single_quote = true;
-                cursor += 1;
-            }
-            b'"' => {
-                in_double_quote = true;
-                cursor += 1;
-            }
-            b'(' => {
-                depth += 1;
-                cursor += 1;
-            }
-            b')' => {
-                depth = depth.saturating_sub(1);
-                cursor += 1;
-            }
-            b',' if depth == 0 => {
-                items.push(sql[start..cursor].trim().to_owned());
-                cursor += 1;
-                start = cursor;
-            }
-            _ => cursor += 1,
-        }
-    }
-    let tail = sql[start..].trim();
-    if !tail.is_empty() {
-        items.push(tail.to_owned());
-    }
-    Some(items)
-}
-
-fn parse_aggregate_option_function_name(raw: &str) -> Option<String> {
-    let mut cursor = 0usize;
-    let mut name = parse_identifier_part(raw, &mut cursor)?;
-    skip_sql_whitespace(raw, &mut cursor);
-    if raw.get(cursor..).is_some_and(|tail| tail.starts_with('.')) {
-        cursor += 1;
-        name = parse_identifier_part(raw, &mut cursor)?;
-    }
-    Some(name.to_ascii_lowercase())
-}
-
-fn parse_create_aggregate_direct_sfunc_finalfunc(
-    statement_sql: &str,
-) -> Option<(String, String, String)> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "create")?;
-    consume_word_ci(sql, &mut cursor, "aggregate")?;
-    let mut aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..).is_some_and(|tail| tail.starts_with('.')) {
-        cursor += 1;
-        aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    }
-
-    // Signature `(argtypes...)`.
-    extract_parenthesized(sql, &mut cursor)?;
-    // Option list `(k = v, ...)`.
-    let options = extract_parenthesized(sql, &mut cursor)?;
-    let mut sfunc: Option<String> = None;
-    let mut finalfunc: Option<String> = None;
-    for item in split_top_level_comma_items(&options)? {
-        let Some(eq_pos) = item.find('=') else {
-            continue;
-        };
-        let key = item[..eq_pos].trim().to_ascii_lowercase();
-        let value = item[eq_pos + 1..].trim();
-        match key.as_str() {
-            "sfunc" | "sfunc1" => {
-                sfunc = parse_aggregate_option_function_name(value);
-            }
-            "finalfunc" => {
-                finalfunc = parse_aggregate_option_function_name(value);
-            }
-            _ => {}
-        }
-    }
-    Some((aggregate_name.to_ascii_lowercase(), sfunc?, finalfunc?))
-}
-
 /// Parse the object name from `CREATE <kind> [IF NOT EXISTS] <name>` for a
 /// compat tag. Accepts multi-word object kinds (e.g. `FOREIGN TABLE`,
 /// `TEXT SEARCH CONFIGURATION`). Returns lowercased name.
@@ -2095,149 +1684,6 @@ pub(super) fn extract_compat_create_attrs(
     attrs
 }
 
-/// Extract the SELECT query of a `CREATE MATERIALIZED VIEW ... AS <query>`
-/// statement. Returns `None` when the SQL is not a matview CREATE (so the
-/// caller can skip without spurious registry writes).
-#[allow(dead_code)]
-pub(super) fn extract_matview_source(statement_sql: &str) -> Option<String> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "create")?;
-    consume_word_ci(sql, &mut cursor, "materialized")?;
-    consume_word_ci(sql, &mut cursor, "view")?;
-    let _ = consume_if_not_exists(sql, &mut cursor);
-    let _ = parse_identifier_part(sql, &mut cursor);
-    // Skip optional column aliases.
-    if consume_punctuation(sql, &mut cursor, '(') {
-        let mut depth = 1i32;
-        while cursor < sql.len() && depth > 0 {
-            let ch = sql[cursor..].chars().next()?;
-            cursor += ch.len_utf8();
-            if ch == '(' {
-                depth += 1;
-            } else if ch == ')' {
-                depth -= 1;
-            }
-        }
-    }
-    // Skip optional USING <am>, WITH (...), TABLESPACE <name>.
-    if consume_word_ci(sql, &mut cursor, "using").is_some() {
-        let _ = parse_identifier_part(sql, &mut cursor);
-    }
-    if consume_word_ci(sql, &mut cursor, "with").is_some()
-        && consume_punctuation(sql, &mut cursor, '(')
-    {
-        let mut depth = 1i32;
-        while cursor < sql.len() && depth > 0 {
-            let ch = sql[cursor..].chars().next()?;
-            cursor += ch.len_utf8();
-            if ch == '(' {
-                depth += 1;
-            } else if ch == ')' {
-                depth -= 1;
-            }
-        }
-    }
-    if consume_word_ci(sql, &mut cursor, "tablespace").is_some() {
-        let _ = parse_identifier_part(sql, &mut cursor);
-    }
-    consume_word_ci(sql, &mut cursor, "as")?;
-    skip_sql_whitespace(sql, &mut cursor);
-    let start = cursor;
-    let end = find_matview_query_end(sql, start);
-    Some(sql.get(start..end)?.trim().to_owned())
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-pub(super) struct RefreshMaterializedViewSpec {
-    pub name: String,
-    pub concurrently: bool,
-    pub with_data: bool,
-}
-
-pub(super) fn parse_refresh_materialized_view(
-    statement_sql: &str,
-) -> Option<RefreshMaterializedViewSpec> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "refresh")?;
-    consume_word_ci(sql, &mut cursor, "materialized")?;
-    consume_word_ci(sql, &mut cursor, "view")?;
-    let concurrently = consume_word_ci(sql, &mut cursor, "concurrently").is_some();
-    let name = parse_compat_qualified_object_name(sql, &mut cursor)?;
-    let mut with_data = true;
-    if consume_word_ci(sql, &mut cursor, "with").is_some() {
-        let no_data = consume_word_ci(sql, &mut cursor, "no").is_some();
-        if consume_word_ci(sql, &mut cursor, "data").is_some() {
-            with_data = !no_data;
-        }
-    }
-    Some(RefreshMaterializedViewSpec {
-        name,
-        concurrently,
-        with_data,
-    })
-}
-
-pub(super) fn is_drop_materialized_view_statement(statement_sql: &str) -> bool {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop").is_some()
-        && consume_word_ci(sql, &mut cursor, "materialized").is_some()
-        && consume_word_ci(sql, &mut cursor, "view").is_some()
-}
-
-/// Find the end of a materialized-view source query. Stops at a `WITH DATA`
-/// / `WITH NO DATA` suffix or at the statement terminator, honouring
-/// balanced parens + single-quoted strings.
-fn find_matview_query_end(sql: &str, start: usize) -> usize {
-    let bytes = sql.as_bytes();
-    let mut idx = start;
-    let mut depth: i32 = 0;
-    let mut in_string = false;
-    while idx < bytes.len() {
-        let b = bytes[idx];
-        if in_string {
-            if b == b'\'' {
-                if idx + 1 < bytes.len() && bytes[idx + 1] == b'\'' {
-                    idx += 2;
-                    continue;
-                }
-                in_string = false;
-            }
-            idx += 1;
-            continue;
-        }
-        match b {
-            b'\'' => in_string = true,
-            b'(' => depth += 1,
-            b')' => {
-                depth -= 1;
-                if depth < 0 {
-                    return idx;
-                }
-            }
-            b';' if depth == 0 => return idx,
-            _ if depth == 0 && (b == b' ' || b == b'\t' || b == b'\n' || b == b'\r') => {
-                // Check if we've hit a trailing "WITH [NO] DATA" clause.
-                let rest = &sql[idx..];
-                let trimmed = rest.trim_start();
-                let lower: String = trimmed
-                    .chars()
-                    .take(16)
-                    .collect::<String>()
-                    .to_ascii_lowercase();
-                if lower.starts_with("with data") || lower.starts_with("with no data") {
-                    return idx;
-                }
-            }
-            _ => {}
-        }
-        idx += 1;
-    }
-    idx
-}
-
 /// Parse a comma-separated list of identifiers. Stops at a non-identifier
 /// token.
 fn parse_identifier_list(sql: &str, cursor: &mut usize) -> Vec<String> {
@@ -2265,79 +1711,6 @@ fn parse_identifier_list_until(sql: &str, cursor: &mut usize, terminator: char) 
         if !consume_punctuation(sql, cursor, ',') {
             let _ = consume_punctuation(sql, cursor, terminator);
             break;
-        }
-    }
-    out
-}
-
-/// Parse a comma-separated identifier list until the given lowercase SQL
-/// keyword (case-insensitive). Does not consume the keyword.
-#[allow(dead_code)]
-fn parse_identifier_list_until_word(sql: &str, cursor: &mut usize, word: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    loop {
-        skip_sql_whitespace(sql, cursor);
-        let probe = *cursor;
-        if consume_word_ci(sql, cursor, word).is_some() {
-            *cursor = probe;
-            break;
-        }
-        let Some(ident) = parse_identifier_part(sql, cursor) else {
-            break;
-        };
-        out.push(ident);
-        if !consume_punctuation(sql, cursor, ',') {
-            break;
-        }
-    }
-    out
-}
-
-fn split_statistics_key_items(raw: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut depth = 0i32;
-    let mut in_string = false;
-    let mut item_start = 0usize;
-    let bytes = raw.as_bytes();
-    let mut idx = 0usize;
-    while idx < bytes.len() {
-        let b = bytes[idx];
-        if in_string {
-            if b == b'\'' {
-                if idx + 1 < bytes.len() && bytes[idx + 1] == b'\'' {
-                    idx += 2;
-                    continue;
-                }
-                in_string = false;
-            }
-            idx += 1;
-            continue;
-        }
-        match b {
-            b'\'' => in_string = true,
-            b'(' => depth += 1,
-            b')' => {
-                if depth > 0 {
-                    depth -= 1;
-                }
-            }
-            b',' if depth == 0 => {
-                if let Some(segment) = raw.get(item_start..idx) {
-                    let trimmed = segment.trim();
-                    if !trimmed.is_empty() {
-                        out.push(trimmed.to_owned());
-                    }
-                }
-                item_start = idx + 1;
-            }
-            _ => {}
-        }
-        idx += 1;
-    }
-    if let Some(segment) = raw.get(item_start..) {
-        let trimmed = segment.trim();
-        if !trimmed.is_empty() {
-            out.push(trimmed.to_owned());
         }
     }
     out
@@ -2390,11 +1763,6 @@ fn find_top_level_keyword_ci(sql: &str, start: usize, keyword: &str) -> Option<(
         idx += 1;
     }
     None
-}
-
-fn statistics_key_is_expression(item: &str) -> bool {
-    let trimmed = item.trim();
-    trimmed.starts_with('(') && trimmed.ends_with(')')
 }
 
 /// Parse `k = v, ...)` pairs where both sides are bare identifiers or
@@ -2562,159 +1930,6 @@ pub(super) fn parse_compat_qualified_object_name(sql: &str, cursor: &mut usize) 
     Some(name)
 }
 
-fn parse_drop_aggregate_name(statement_sql: &str) -> Option<String> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, "aggregate")?;
-    let _ = consume_word_ci(sql, &mut cursor, "if");
-    let _ = consume_word_ci(sql, &mut cursor, "exists");
-    let mut aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if sql.get(cursor..).is_some_and(|tail| tail.starts_with('.')) {
-        cursor += 1;
-        aggregate_name = parse_identifier_part(sql, &mut cursor)?;
-    }
-    Some(aggregate_name.to_ascii_lowercase())
-}
-
-fn classify_compat_aggregate_rewrite(
-    statement_sql: &str,
-) -> Option<(String, CompatAggregateRewrite)> {
-    let aggregate_name = parse_create_aggregate_name(statement_sql)?;
-    let rewrite = match aggregate_name.as_str() {
-        "my_avg" => CompatAggregateRewrite::Avg,
-        "my_sum" => CompatAggregateRewrite::Sum,
-        "my_sum_init" => CompatAggregateRewrite::SumWithOffset(10),
-        "my_avg_init" => CompatAggregateRewrite::AvgWithOffset(10),
-        "my_avg_init2" => CompatAggregateRewrite::AvgWithOffset(4),
-        "my_half_sum" => CompatAggregateRewrite::HalfSum,
-        "balk" => CompatAggregateRewrite::NullBigInt,
-        _ => {
-            let (aggregate_name, sfunc, finalfunc) =
-                parse_create_aggregate_direct_sfunc_finalfunc(statement_sql)?;
-            return Some((
-                aggregate_name,
-                CompatAggregateRewrite::DirectSfuncFinalfunc { sfunc, finalfunc },
-            ));
-        }
-    };
-    Some((aggregate_name, rewrite))
-}
-
-fn parse_drop_cast_if_exists_types(
-    statement_sql: &str,
-) -> Option<(ParsedCompatTypeRef, ParsedCompatTypeRef)> {
-    let sql = trim_compat_statement(statement_sql);
-    let mut cursor = 0usize;
-    consume_word_ci(sql, &mut cursor, "drop")?;
-    consume_word_ci(sql, &mut cursor, "cast")?;
-    consume_word_ci(sql, &mut cursor, "if")?;
-    consume_word_ci(sql, &mut cursor, "exists")?;
-    skip_sql_whitespace(sql, &mut cursor);
-    if !sql.get(cursor..)?.starts_with('(') {
-        return None;
-    }
-    cursor += 1;
-    let source = parse_qualified_type_reference(sql, &mut cursor)?;
-    consume_word_ci(sql, &mut cursor, "as")?;
-    let target = parse_qualified_type_reference(sql, &mut cursor)?;
-    Some((source, target))
-}
-
-fn parse_drop_if_exists_sql_tail(statement_sql: &str) -> Option<&str> {
-    let sql = trim_compat_statement(statement_sql);
-    let idx = find_ascii_case_insensitive(sql, "if exists")?;
-    sql.get(idx + "if exists".len()..).map(str::trim_start)
-}
-
-#[allow(dead_code)]
-fn parser_privilege_to_catalog(privilege: aiondb_parser::Privilege) -> CatalogPrivilege {
-    match privilege {
-        aiondb_parser::Privilege::Select => CatalogPrivilege::Select,
-        aiondb_parser::Privilege::Insert => CatalogPrivilege::Insert,
-        aiondb_parser::Privilege::Update => CatalogPrivilege::Update,
-        aiondb_parser::Privilege::Delete => CatalogPrivilege::Delete,
-        aiondb_parser::Privilege::All => CatalogPrivilege::All,
-        aiondb_parser::Privilege::Create => CatalogPrivilege::Create,
-        aiondb_parser::Privilege::Usage => CatalogPrivilege::Usage,
-        aiondb_parser::Privilege::Execute => CatalogPrivilege::Execute,
-        aiondb_parser::Privilege::Trigger => CatalogPrivilege::Trigger,
-        aiondb_parser::Privilege::References => CatalogPrivilege::References,
-        aiondb_parser::Privilege::Connect => CatalogPrivilege::Connect,
-        aiondb_parser::Privilege::Temporary => CatalogPrivilege::Temporary,
-        aiondb_parser::Privilege::Truncate => CatalogPrivilege::Truncate,
-    }
-}
-
-#[allow(dead_code)]
-fn parser_object_name_matches_qualified_name(
-    object_name: &aiondb_parser::ObjectName,
-    qualified_name: &QualifiedName,
-    default_schema: Option<&str>,
-) -> bool {
-    match object_name.parts.as_slice() {
-        [schema, relation] => {
-            qualified_name
-                .schema
-                .as_deref()
-                .is_some_and(|target_schema| target_schema.eq_ignore_ascii_case(schema))
-                && qualified_name.name.eq_ignore_ascii_case(relation)
-        }
-        [relation] => {
-            if !qualified_name.name.eq_ignore_ascii_case(relation) {
-                return false;
-            }
-            match (default_schema, qualified_name.schema.as_deref()) {
-                (Some(schema), Some(target_schema)) => target_schema.eq_ignore_ascii_case(schema),
-                (Some(_), None) => false,
-                (None, Some(_)) => true,
-                (None, None) => true,
-            }
-        }
-        _ => false,
-    }
-}
-
-#[allow(dead_code)]
-fn parser_grant_target_matches_privilege_target(
-    target: &aiondb_parser::GrantTarget,
-    privilege_target: &PrivilegeTarget,
-    default_schema: Option<&str>,
-) -> bool {
-    match (target, privilege_target) {
-        (
-            aiondb_parser::GrantTarget::Table(object_name),
-            PrivilegeTarget::Table(qualified_name),
-        ) => parser_object_name_matches_qualified_name(object_name, qualified_name, default_schema),
-        (
-            aiondb_parser::GrantTarget::Function(function_target),
-            PrivilegeTarget::Function(privilege_function_target),
-        ) => {
-            parser_object_name_matches_qualified_name(
-                &function_target.name,
-                &privilege_function_target.name,
-                default_schema,
-            ) && function_target
-                .arg_types
-                .as_ref()
-                .map_or(true, |arg_types| {
-                    privilege_function_target.arg_types.as_ref() == Some(arg_types)
-                })
-        }
-        (aiondb_parser::GrantTarget::Schema(expected), PrivilegeTarget::Schema(actual)) => {
-            expected.eq_ignore_ascii_case(actual)
-        }
-        (aiondb_parser::GrantTarget::Database(expected), PrivilegeTarget::Database(actual)) => {
-            expected.eq_ignore_ascii_case(actual)
-        }
-        (aiondb_parser::GrantTarget::Role(expected), PrivilegeTarget::Role(actual)) => {
-            expected.eq_ignore_ascii_case(actual)
-        }
-        _ => false,
-    }
-}
-
 // `cluster_catalog` is the single source of truth for CREATE/ALTER/DROP
 // DATABASE and for `ensure_database_exists`. The compatibility mirror
 // is still re-exported from `aiondb-pg-compat::registries` for external API
@@ -2753,14 +1968,6 @@ struct CompatGrantedPrivilegeDependency {
     privilege: PrivilegeDescriptor,
 }
 
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ParsedCompatRevokeRoleOption {
-    granted_role: String,
-    grantee: String,
-    grantor: Option<String>,
-    cascade: bool,
-}
-
 #[derive(Default)]
 pub(super) struct CompatGrantedPrivilegeDependencyRegistry {
     dependencies: Vec<CompatGrantedPrivilegeDependency>,
@@ -2776,8 +1983,6 @@ enum ParsedCompatDatabaseCommand {
     },
     AlterSetTablespace {
         name: String,
-        #[allow(dead_code)]
-        tablespace: String,
     },
     AlterResetTablespace {
         name: String,
@@ -3000,7 +2205,8 @@ fn parse_compat_database_command(statement_sql: &str) -> Option<ParsedCompatData
             && consume_word_ci(sql, &mut cursor, "tablespace").is_some()
         {
             let tablespace = parse_compat_identifier(sql, &mut cursor)?;
-            return Some(ParsedCompatDatabaseCommand::AlterSetTablespace { name, tablespace });
+            let _ = tablespace;
+            return Some(ParsedCompatDatabaseCommand::AlterSetTablespace { name });
         }
         if consume_word_ci(sql, &mut cursor, "reset").is_some()
             && consume_word_ci(sql, &mut cursor, "tablespace").is_some()
@@ -3281,20 +2487,6 @@ fn parse_copy_psql_variable(source: &str) -> Option<String> {
         return None;
     }
     Some(source[2..source.len() - 1].to_owned())
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ParsedCompatDropTypeOrDomain {
-    schema_name: Option<String>,
-    object_name: String,
-    if_exists: bool,
-    cascade: bool,
-}
-
-#[derive(Clone, Debug, Eq, PartialEq)]
-struct ParsedCompatTypeRef {
-    schema_name: Option<String>,
-    type_name: String,
 }
 
 pub(super) fn compat_statement_sql_fragment(sql: &str, span: aiondb_parser::Span) -> Option<&str> {

@@ -1,5 +1,3 @@
-#![allow(dead_code)]
-
 use std::borrow::Cow;
 
 use super::geometric::{
@@ -855,21 +853,8 @@ pub(crate) fn eval_json_all_keys_exist(left: &Value, right: &Value) -> DbResult<
     ))
 }
 
-fn composite_text_field(value: Option<&str>) -> String {
-    let Some(value) = value else {
-        return String::new();
-    };
-    if !composite_field_needs_quotes(value) {
-        return value.to_owned();
-    }
-    let mut out = String::with_capacity(value.len() + 2);
-    write_composite_quoted_field(&mut out, value);
-    out
-}
-
 /// Append the composite-text representation of `value` to `out`,
-/// matching `composite_text_field`'s output but without the
-/// intermediate `String` allocation. NULL fields render as the
+/// without an intermediate `String` allocation. NULL fields render as the
 /// empty string in composite literal format.
 fn push_composite_text_field(out: &mut String, value: Option<&str>) {
     let Some(value) = value else {
@@ -1220,12 +1205,6 @@ fn push_escaped_pg_array_text(out: &mut String, text: &str) {
     if last < bytes.len() {
         out.push_str(&text[last..]);
     }
-}
-
-fn json_to_pg_array_literal(values: &[serde_json::Value]) -> String {
-    let mut out = String::with_capacity(2 + values.len() * 8);
-    push_json_to_pg_array_literal(&mut out, values);
-    out
 }
 
 fn push_json_to_pg_array_literal(out: &mut String, values: &[serde_json::Value]) {

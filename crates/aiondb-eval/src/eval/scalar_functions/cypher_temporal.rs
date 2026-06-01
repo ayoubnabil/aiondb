@@ -1,4 +1,3 @@
-#![allow(dead_code)]
 //! Cypher temporal constructor functions: date(), time(), localtime(),
 //! datetime(), localdatetime(), duration().
 //!
@@ -500,22 +499,6 @@ fn parse_time_string(s: &str) -> DbResult<(Time, UtcOffset)> {
     Ok((time, offset))
 }
 
-/// Like [`parse_time_string`] but returns `None` for the offset when the
-/// source carries no explicit timezone, so callers can distinguish a
-/// localdatetime projection (no zone) from a datetime projection.
-fn parse_time_string_opt(s: &str) -> DbResult<(Time, Option<UtcOffset>)> {
-    let s = s.trim();
-    let bytes = s.as_bytes();
-    let has_z = s.ends_with('Z') || s.ends_with('z');
-    let has_offset = has_z
-        || (1..bytes.len())
-            .rev()
-            .any(|i| (bytes[i] == b'+' || bytes[i] == b'-') && bytes[i - 1].is_ascii_digit());
-    let (time_part, off) = split_timezone_offset(s);
-    let time = parse_time_component(time_part)?;
-    Ok((time, has_offset.then_some(off)))
-}
-
 fn split_timezone_offset(s: &str) -> (&str, UtcOffset) {
     // Strip named timezone like [Europe/Stockholm] from the end
     let s = if let Some(bracket_pos) = s.find('[') {
@@ -668,27 +651,6 @@ fn parse_time_component(s: &str) -> DbResult<Time> {
                 "Cannot parse time from string '{s}'"
             ))),
         }
-    }
-}
-
-fn parse_seconds_with_fraction(s: &str) -> DbResult<(u8, u32)> {
-    if let Some(dot_pos) = s.find('.') {
-        let sec: u8 = s[..dot_pos]
-            .parse()
-            .map_err(|_| DbError::internal("Invalid seconds"))?;
-        let frac_str = &s[dot_pos..];
-        let frac: f64 = frac_str
-            .parse()
-            .map_err(|_| DbError::internal("Invalid fractional seconds"))?;
-        Ok((
-            sec,
-            f64_to_u32(frac * MICROS_PER_SECOND_F, "Invalid fractional seconds")?,
-        ))
-    } else {
-        let sec: u8 = s
-            .parse()
-            .map_err(|_| DbError::internal("Invalid seconds"))?;
-        Ok((sec, 0))
     }
 }
 

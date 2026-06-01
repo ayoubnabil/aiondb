@@ -528,6 +528,332 @@ fn rollback_restores_dropped_table_and_index_storage() {
 }
 
 #[test]
+fn rollback_of_created_table_releases_overflow_pages() {
+    let storage = InMemoryStorage::new_without_wal();
+    let table_id = RelationId::new(4001);
+    let txn = TxnId::new(401);
+    let large_text = "rolled-back-".repeat(160);
+
+    storage
+        .begin_txn(txn, IsolationLevel::ReadCommitted)
+        .expect("begin txn");
+    storage
+        .create_table_storage(txn, &test_table_descriptor(table_id))
+        .expect("create table in txn");
+    storage
+        .insert(
+            txn,
+            table_id,
+            Row::new(vec![Value::Int(1), Value::Text(large_text)]),
+        )
+        .expect("insert large text");
+
+    let state = storage.read_state().expect("read state");
+    assert!(state.overflow.page_count() >= 2);
+    drop(state);
+
+    storage.rollback_txn(txn).expect("rollback");
+
+    let state = storage.read_state().expect("read state after rollback");
+    assert_eq!(state.overflow.page_count(), 0);
+    drop(state);
+
+    let result = storage.scan_table(TxnId::default(), &snapshot(), table_id, None);
+    assert!(result.is_err());
+}
+
+#[test]
+fn create_index_in_txn_tracks_prior_and_subsequent_writes() {
+    let storage = InMemoryStorage::new_without_wal();
+    let table_id = RelationId::new(4002);
+    let index_id = IndexId::new(4002);
+    let txn = TxnId::new(402);
+    create_table(&storage, table_id);
+    let base_tuple_id = insert_row(&storage, TxnId::default(), table_id, 1, "base");
+
+    storage
+        .begin_txn(txn, IsolationLevel::ReadCommitted)
+        .expect("begin txn");
+    storage
+        .insert(
+            txn,
+            table_id,
+            Row::new(vec![Value::Int(2), Value::Text("before-index".to_owned())]),
+        )
+        .expect("insert before index");
+    storage
+        .create_index_storage(txn, &test_index_descriptor(index_id, table_id))
+        .expect("create index in txn");
+    storage
+        .insert(
+            txn,
+            table_id,
+            Row::new(vec![Value::Int(3), Value::Text("after-index".to_owned())]),
+        )
+        .expect("insert after index");
+    storage
+        .update(
+            txn,
+            table_id,
+            base_tuple_id,
+            Row::new(vec![Value::Int(4), Value::Text("updated-base".to_owned())]),
+        )
+        .expect("update base row");
+
+    let key_2 = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(2)]),
+                    upper: Bound::Included(vec![Value::Int(2)]),
+                },
+                None,
+            )
+            .expect("scan key 2"),
+    );
+    assert_eq!(key_2.len(), 1);
+    assert_eq!(key_2[0].row.values[1], Value::Text("before-index".to_owned()));
+
+    let key_3 = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(3)]),
+                    upper: Bound::Included(vec![Value::Int(3)]),
+                },
+                None,
+            )
+            .expect("scan key 3"),
+    );
+    assert_eq!(key_3.len(), 1);
+    assert_eq!(key_3[0].row.values[1], Value::Text("after-index".to_owned()));
+
+    let key_1 = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(1)]),
+                    upper: Bound::Included(vec![Value::Int(1)]),
+                },
+                None,
+            )
+            .expect("scan key 1"),
+    );
+    assert!(key_1.is_empty());
+
+    let key_4 = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(4)]),
+                    upper: Bound::Included(vec![Value::Int(4)]),
+                },
+                None,
+            )
+            .expect("scan key 4"),
+    );
+    assert_eq!(key_4.len(), 1);
+    assert_eq!(key_4[0].row.values[1], Value::Text("updated-base".to_owned()));
+}
+
+#[test]
+fn rollback_restores_original_index_membership_after_pending_update() {
+    let storage = InMemoryStorage::new_without_wal();
+    let table_id = RelationId::new(4003);
+    let index_id = IndexId::new(4003);
+    let txn = TxnId::new(403);
+    create_table(&storage, table_id);
+    create_index(&storage, table_id, index_id);
+    let tuple_id = insert_row(&storage, TxnId::default(), table_id, 1, "stable");
+
+    storage
+        .begin_txn(txn, IsolationLevel::ReadCommitted)
+        .expect("begin txn");
+    storage
+        .update(
+            txn,
+            table_id,
+            tuple_id,
+            Row::new(vec![Value::Int(2), Value::Text("shifted".to_owned())]),
+        )
+        .expect("update in txn");
+
+    let local_old = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(1)]),
+                    upper: Bound::Included(vec![Value::Int(1)]),
+                },
+                None,
+            )
+            .expect("local old key scan"),
+    );
+    assert!(local_old.is_empty());
+
+    let local_new = collect_stream(
+        storage
+            .scan_index(
+                txn,
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(2)]),
+                    upper: Bound::Included(vec![Value::Int(2)]),
+                },
+                None,
+            )
+            .expect("local new key scan"),
+    );
+    assert_eq!(local_new.len(), 1);
+
+    storage.rollback_txn(txn).expect("rollback");
+
+    let committed_old = collect_stream(
+        storage
+            .scan_index(
+                TxnId::default(),
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(1)]),
+                    upper: Bound::Included(vec![Value::Int(1)]),
+                },
+                None,
+            )
+            .expect("committed old key scan"),
+    );
+    assert_eq!(committed_old.len(), 1);
+    assert_eq!(committed_old[0].row.values[1], Value::Text("stable".to_owned()));
+
+    let committed_new = collect_stream(
+        storage
+            .scan_index(
+                TxnId::default(),
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(2)]),
+                    upper: Bound::Included(vec![Value::Int(2)]),
+                },
+                None,
+            )
+            .expect("committed new key scan"),
+    );
+    assert!(committed_new.is_empty());
+}
+
+#[test]
+fn snapshot_hides_update_committed_after_snapshot() {
+    let storage = InMemoryStorage::new_without_wal();
+    let table_id = RelationId::new(4004);
+    let index_id = IndexId::new(4004);
+    create_table(&storage, table_id);
+    create_index(&storage, table_id, index_id);
+
+    let insert_txn = TxnId::new(404);
+    storage
+        .begin_txn(insert_txn, IsolationLevel::ReadCommitted)
+        .expect("begin insert txn");
+    let tuple_id = storage
+        .insert(
+            insert_txn,
+            table_id,
+            Row::new(vec![Value::Int(1), Value::Text("before".to_owned())]),
+        )
+        .expect("insert version 1");
+    storage
+        .commit_txn(insert_txn, 1)
+        .expect("commit insert txn");
+
+    let update_txn = TxnId::new(405);
+    storage
+        .begin_txn(update_txn, IsolationLevel::ReadCommitted)
+        .expect("begin update txn");
+    storage
+        .update(
+            update_txn,
+            table_id,
+            tuple_id,
+            Row::new(vec![Value::Int(2), Value::Text("after".to_owned())]),
+        )
+        .expect("update version 2");
+
+    let historical_snapshot = Snapshot::new(TxnId::new(404), TxnId::new(406), vec![update_txn]);
+    storage
+        .commit_txn(update_txn, 2)
+        .expect("commit update txn");
+
+    let historical_row = storage
+        .fetch(
+            TxnId::default(),
+            &historical_snapshot,
+            table_id,
+            tuple_id,
+            None,
+        )
+        .expect("historical fetch")
+        .expect("historical row");
+    assert_eq!(historical_row.values[0], Value::Int(1));
+    assert_eq!(historical_row.values[1], Value::Text("before".to_owned()));
+
+    let historical_index = collect_stream(
+        storage
+            .scan_index(
+                TxnId::default(),
+                &historical_snapshot,
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(1)]),
+                    upper: Bound::Included(vec![Value::Int(1)]),
+                },
+                None,
+            )
+            .expect("historical index scan"),
+    );
+    assert_eq!(historical_index.len(), 1);
+    assert_eq!(historical_index[0].row.values[1], Value::Text("before".to_owned()));
+
+    let latest_old_key = collect_stream(
+        storage
+            .scan_index(
+                TxnId::default(),
+                &snapshot(),
+                index_id,
+                KeyRange {
+                    lower: Bound::Included(vec![Value::Int(1)]),
+                    upper: Bound::Included(vec![Value::Int(1)]),
+                },
+                None,
+            )
+            .expect("latest old key scan"),
+    );
+    assert!(latest_old_key.is_empty());
+
+    let latest_row = storage
+        .fetch(TxnId::default(), &snapshot(), table_id, tuple_id, None)
+        .expect("latest fetch")
+        .expect("latest row");
+    assert_eq!(latest_row.values[0], Value::Int(2));
+    assert_eq!(latest_row.values[1], Value::Text("after".to_owned()));
+}
+
+#[test]
 fn scan_table_with_projection_returns_only_selected_columns() {
     let storage = InMemoryStorage::new_without_wal();
     let table_id = RelationId::new(8);

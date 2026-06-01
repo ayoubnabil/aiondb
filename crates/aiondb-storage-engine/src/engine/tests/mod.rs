@@ -12,56 +12,11 @@ use aiondb_tx::{IsolationLevel, Snapshot};
 use aiondb_wal::{Lsn, WalReader, WalRecord};
 
 use super::*;
-
-fn test_table_descriptor(table_id: RelationId) -> TableStorageDescriptor {
-    TableStorageDescriptor {
-        table_id,
-        columns: vec![
-            StorageColumn {
-                column_id: ColumnId::new(1),
-                data_type: DataType::Int,
-                nullable: false,
-            },
-            StorageColumn {
-                column_id: ColumnId::new(2),
-                data_type: DataType::Text,
-                nullable: true,
-            },
-        ],
-        primary_key: None,
-        shard_config: None,
-    }
-}
-
-fn test_index_descriptor(index_id: IndexId, table_id: RelationId) -> IndexStorageDescriptor {
-    IndexStorageDescriptor {
-        index_id,
-        table_id,
-        unique: false,
-        nulls_not_distinct: false,
-        gin: false,
-        key_columns: vec![IndexKeyColumn {
-            column_id: ColumnId::new(1),
-            descending: false,
-            nulls_first: false,
-        }],
-        include_columns: Vec::new(),
-        hnsw_options: None,
-            ivf_flat_options: None,
-    }
-}
-
-fn snapshot() -> Snapshot {
-    Snapshot::new(TxnId::default(), TxnId::default(), Vec::new())
-}
-
-fn collect_stream(mut stream: Box<dyn TupleStream>) -> Vec<TupleRecord> {
-    let mut records = Vec::new();
-    while let Some(record) = stream.next().expect("next") {
-        records.push(record);
-    }
-    records
-}
+use super::test_helpers::{
+    collect_stream, create_composite_index, create_index, create_table, create_text_index,
+    create_unique_composite_index, create_unique_index, create_unique_text_index, snapshot,
+    test_index_descriptor, test_table_descriptor,
+};
 
 fn wal_test_dir(name: &str) -> std::path::PathBuf {
     crate::test_support::unique_temp_path("storage-test", name)
@@ -132,94 +87,6 @@ fn inject_wal_failure(
         .expect("WAL enabled")
         .inject_failure(failure)
         .expect("inject WAL failure");
-}
-
-fn create_table(storage: &InMemoryStorage, table_id: RelationId) {
-    storage
-        .create_table_storage(TxnId::default(), &test_table_descriptor(table_id))
-        .expect("create table storage");
-}
-
-fn create_index(storage: &InMemoryStorage, table_id: RelationId, index_id: IndexId) {
-    storage
-        .create_index_storage(TxnId::default(), &test_index_descriptor(index_id, table_id))
-        .expect("create index storage");
-}
-
-fn create_unique_index(storage: &InMemoryStorage, table_id: RelationId, index_id: IndexId) {
-    let mut descriptor = test_index_descriptor(index_id, table_id);
-    descriptor.unique = true;
-    storage
-        .create_index_storage(TxnId::default(), &descriptor)
-        .expect("create unique index storage");
-}
-
-fn create_text_index(storage: &InMemoryStorage, table_id: RelationId, index_id: IndexId) {
-    let mut descriptor = test_index_descriptor(index_id, table_id);
-    descriptor.key_columns = vec![IndexKeyColumn {
-        column_id: ColumnId::new(2),
-        descending: false,
-        nulls_first: false,
-    }];
-    storage
-        .create_index_storage(TxnId::default(), &descriptor)
-        .expect("create text index storage");
-}
-
-fn create_unique_text_index(storage: &InMemoryStorage, table_id: RelationId, index_id: IndexId) {
-    let mut descriptor = test_index_descriptor(index_id, table_id);
-    descriptor.unique = true;
-    descriptor.key_columns = vec![IndexKeyColumn {
-        column_id: ColumnId::new(2),
-        descending: false,
-        nulls_first: false,
-    }];
-    storage
-        .create_index_storage(TxnId::default(), &descriptor)
-        .expect("create unique text index storage");
-}
-
-fn create_composite_index(storage: &InMemoryStorage, table_id: RelationId, index_id: IndexId) {
-    let mut descriptor = test_index_descriptor(index_id, table_id);
-    descriptor.key_columns = vec![
-        IndexKeyColumn {
-            column_id: ColumnId::new(1),
-            descending: false,
-            nulls_first: false,
-        },
-        IndexKeyColumn {
-            column_id: ColumnId::new(2),
-            descending: false,
-            nulls_first: false,
-        },
-    ];
-    storage
-        .create_index_storage(TxnId::default(), &descriptor)
-        .expect("create composite index storage");
-}
-
-fn create_unique_composite_index(
-    storage: &InMemoryStorage,
-    table_id: RelationId,
-    index_id: IndexId,
-) {
-    let mut descriptor = test_index_descriptor(index_id, table_id);
-    descriptor.unique = true;
-    descriptor.key_columns = vec![
-        IndexKeyColumn {
-            column_id: ColumnId::new(1),
-            descending: false,
-            nulls_first: false,
-        },
-        IndexKeyColumn {
-            column_id: ColumnId::new(2),
-            descending: false,
-            nulls_first: false,
-        },
-    ];
-    storage
-        .create_index_storage(TxnId::default(), &descriptor)
-        .expect("create unique composite index storage");
 }
 
 fn create_bigint_table(storage: &InMemoryStorage, table_id: RelationId) {
@@ -356,6 +223,8 @@ fn insert_row(
 mod engine_basic_index_tests;
 #[path = "engine_disk_index_page_records_tests.rs"]
 mod engine_disk_index_page_records_tests;
+#[path = "engine_overflow_tests.rs"]
+mod engine_overflow_tests;
 #[path = "engine_paged_refresh_tests.rs"]
 mod engine_paged_refresh_tests;
 #[path = "engine_txn_recovery_tests.rs"]

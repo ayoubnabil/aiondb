@@ -143,50 +143,6 @@ fn option_entry_key(entry: &[Token]) -> Option<(String, Option<String>)> {
     (!name.is_empty()).then_some((name, prefix))
 }
 
-fn split_top_level_commas(body: &str) -> Vec<String> {
-    let mut out = Vec::new();
-    let mut depth: i32 = 0;
-    let mut buf = String::new();
-    let mut chars = body.chars().peekable();
-    while let Some(ch) = chars.next() {
-        match ch {
-            '(' | '[' => {
-                depth += 1;
-                buf.push(ch);
-            }
-            ')' | ']' => {
-                depth -= 1;
-                buf.push(ch);
-            }
-            '\'' => {
-                buf.push(ch);
-                for inner in chars.by_ref() {
-                    buf.push(inner);
-                    if inner == '\'' {
-                        break;
-                    }
-                }
-            }
-            ',' if depth == 0 => {
-                out.push(std::mem::take(&mut buf));
-            }
-            _ => buf.push(ch),
-        }
-    }
-    if !buf.is_empty() {
-        out.push(buf);
-    }
-    out
-}
-
-fn split_statistics_key_items(raw: &str) -> Vec<String> {
-    split_top_level_commas(raw)
-        .into_iter()
-        .map(|item| item.trim().to_owned())
-        .filter(|item| !item.is_empty())
-        .collect()
-}
-
 fn simple_stats_column_key(item: &str) -> Option<String> {
     let trimmed = item.trim();
     if trimmed.is_empty() {

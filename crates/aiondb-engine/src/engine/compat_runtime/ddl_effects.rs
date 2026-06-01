@@ -35,8 +35,10 @@ impl Engine {
     /// True when the effective role of `session` is a superuser. Falls back to
     /// `true` when no roles are registered yet so single-tenant tests boot
     /// without role rows aren't blocked from running superuser-only DDL.
-    #[allow(dead_code)]
-    pub(in crate::engine) fn compat_session_is_superuser(&self, session: &SessionHandle) -> DbResult<bool> {
+    pub(in crate::engine) fn compat_session_is_superuser(
+        &self,
+        session: &SessionHandle,
+    ) -> DbResult<bool> {
         let identity = self.with_session(session, |record| {
             Ok(super::session_vars::session_identity_for_record(record))
         })?;
@@ -1163,198 +1165,6 @@ impl Engine {
         Ok(())
     }
 
-    #[allow(dead_code)]
-    pub(in crate::engine) fn record_compat_grant_dependencies(
-        &self,
-        session: &SessionHandle,
-        statement_sql: &str,
-        statement: &Statement,
-    ) -> DbResult<()> {
-        let Statement::Grant(grant) = statement else {
-            return Ok(());
-        };
-        if matches!(grant.target, aiondb_parser::GrantTarget::Role(_)) {
-            if role_membership_has_admin_option(statement_sql) {
-                if let aiondb_parser::GrantTarget::Role(granted_role) = &grant.target {
-                    let txn_id = self.current_txn_id(session)?;
-                    self.catalog_writer.grant_privilege(
-                        txn_id,
-                        PrivilegeDescriptor {
-                            role_name: grant.role_name.clone(),
-                            privilege: CatalogPrivilege::All,
-                            target: PrivilegeTarget::Role(granted_role.clone()),
-                        },
-                    )?;
-                }
-            }
-            if let Some(dependency) = parse_role_membership_granted_by_dependency(statement_sql) {
-                self.with_compat_role_membership_dependency_registry_mut(|registry| {
-                    if !registry.dependencies.iter().any(|entry| {
-                        entry.grantor.eq_ignore_ascii_case(&dependency.grantor)
-                            && entry.grantee.eq_ignore_ascii_case(&dependency.grantee)
-                            && entry
-                                .granted_role
-                                .eq_ignore_ascii_case(&dependency.granted_role)
-                    }) {
-                        registry.dependencies.push(dependency);
-                    }
-                    Ok(())
-                })?;
-            }
-        }
-
-        let current_user = self.with_session(session, |record| {
-            Ok(super::session_vars::current_user_for_record(record).clone())
-        })?;
-        let requested_privileges: Vec<CatalogPrivilege> = grant
-            .privileges
-            .iter()
-            .copied()
-            .map(parser_privilege_to_catalog)
-            .collect();
-        let txn_id = self.current_txn_id(session)?;
-        let grantee_privileges = self
-            .catalog_reader
-            .get_privileges(txn_id, &grant.role_name)?;
-
-        self.with_compat_granted_privilege_dependency_registry_mut(|registry| {
-            for privilege in grantee_privileges {
-                if !parser_grant_target_matches_privilege_target(
-                    &grant.target,
-                    &privilege.target,
-                    None,
-                ) {
-                    continue;
-                }
-                if !requested_privileges.contains(&CatalogPrivilege::All)
-                    && !requested_privileges.contains(&privilege.privilege)
-                    && privilege.privilege != CatalogPrivilege::All
-                {
-                    continue;
-                }
-                if !registry.dependencies.iter().any(|entry| {
-                    entry.grantor.eq_ignore_ascii_case(&current_user)
-                        && entry.privilege == privilege
-                }) {
-                    registry
-                        .dependencies
-                        .push(CompatGrantedPrivilegeDependency {
-                            grantor: current_user.clone(),
-                            privilege,
-                        });
-                }
-            }
-            Ok(())
-        })
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::engine) fn cleanup_compat_revoke_dependencies(
-        &self,
-        statement: &Statement,
-    ) -> DbResult<()> {
-        let Statement::Revoke(revoke) = statement else {
-            return Ok(());
-        };
-        if let aiondb_parser::GrantTarget::Role(granted_role) = &revoke.target {
-            let grantee = revoke.role_name.clone();
-            self.with_compat_role_membership_dependency_registry_mut(|registry| {
-                registry.dependencies.retain(|dependency| {
-                    !(dependency.grantee.eq_ignore_ascii_case(&grantee)
-                        && dependency.granted_role.eq_ignore_ascii_case(granted_role))
-                });
-                Ok(())
-            })?;
-        }
-
-        let requested_privileges: Vec<CatalogPrivilege> = revoke
-            .privileges
-            .iter()
-            .copied()
-            .map(parser_privilege_to_catalog)
-            .collect();
-        self.with_compat_granted_privilege_dependency_registry_mut(|registry| {
-            registry.dependencies.retain(|dependency| {
-                if !dependency
-                    .privilege
-                    .role_name
-                    .eq_ignore_ascii_case(&revoke.role_name)
-                {
-                    return true;
-                }
-                if !parser_grant_target_matches_privilege_target(
-                    &revoke.target,
-                    &dependency.privilege.target,
-                    None,
-                ) {
-                    return true;
-                }
-                if requested_privileges.contains(&CatalogPrivilege::All)
-                    || dependency.privilege.privilege == CatalogPrivilege::All
-                    || requested_privileges.contains(&dependency.privilege.privilege)
-                {
-                    return false;
-                }
-                true
-            });
-            Ok(())
-        })
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::engine) fn cleanup_compat_drop_role_dependencies(
-        &self,
-        statement: &Statement,
-    ) -> DbResult<()> {
-        let Statement::DropRole(drop_role) = statement else {
-            return Ok(());
-        };
-        self.with_compat_role_membership_dependency_registry_mut(|registry| {
-            registry.dependencies.retain(|dependency| {
-                !dependency.grantor.eq_ignore_ascii_case(&drop_role.name)
-                    && !dependency.grantee.eq_ignore_ascii_case(&drop_role.name)
-                    && !dependency
-                        .granted_role
-                        .eq_ignore_ascii_case(&drop_role.name)
-            });
-            Ok(())
-        })?;
-        self.with_compat_granted_privilege_dependency_registry_mut(|registry| {
-            registry.dependencies.retain(|dependency| {
-                !dependency.grantor.eq_ignore_ascii_case(&drop_role.name)
-                    && !dependency
-                        .privilege
-                        .role_name
-                        .eq_ignore_ascii_case(&drop_role.name)
-                    && !matches!(
-                        &dependency.privilege.target,
-                        PrivilegeTarget::Role(granted_role)
-                            if granted_role.eq_ignore_ascii_case(&drop_role.name)
-                    )
-            });
-            Ok(())
-        })
-    }
-
-    #[allow(dead_code)]
-    pub(in crate::engine) fn apply_tracked_pg_object_compat_effects(
-        &self,
-        session: &SessionHandle,
-        statement_sql: &str,
-        statement: &Statement,
-    ) -> DbResult<()> {
-        self.validate_compat_create_type_shell_collision(session, statement_sql, statement)?;
-        self.validate_compat_create_range_type_collision(session, statement_sql, statement)?;
-        if statement_tracks_compat_types(statement) {
-            self.with_session_mut(session, |record| {
-                track_compat_types(record, statement_sql, statement);
-                Ok(())
-            })?;
-        }
-        Ok(())
-    }
-
-    #[allow(dead_code)]
     pub(in crate::engine) fn emit_create_table_inherits_notices(
         &self,
         session: &SessionHandle,
@@ -1400,7 +1210,6 @@ impl Engine {
         Ok(())
     }
 
-    #[allow(dead_code)]
     pub(in crate::engine) fn cleanup_drop_function_compat_casts(
         &self,
         session: &SessionHandle,

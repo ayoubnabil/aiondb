@@ -1,4 +1,4 @@
-#![allow(dead_code, clippy::doc_markdown, clippy::many_single_char_names)]
+#![allow(clippy::doc_markdown, clippy::many_single_char_names)]
 
 // Range type implementation for PostgreSQL-compatible range constructors,
 // operators, and functions.
@@ -913,17 +913,6 @@ impl RangeVal {
             RangeVal::Int(v) => v.checked_add(1).map(RangeVal::Int),
             RangeVal::BigInt(v) => v.checked_add(1).map(RangeVal::BigInt),
             RangeVal::Date(d) => d.next_day().map(RangeVal::Date),
-            _ => None,
-        }
-    }
-
-    /// For discrete types, return the predecessor value.
-    #[expect(dead_code, reason = "reserved for future discrete-range operations")]
-    fn predecessor(&self) -> Option<RangeVal> {
-        match self {
-            RangeVal::Int(v) => v.checked_sub(1).map(RangeVal::Int),
-            RangeVal::BigInt(v) => v.checked_sub(1).map(RangeVal::BigInt),
-            RangeVal::Date(d) => d.previous_day().map(RangeVal::Date),
             _ => None,
         }
     }

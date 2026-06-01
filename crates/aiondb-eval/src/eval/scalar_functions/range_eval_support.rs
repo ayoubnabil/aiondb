@@ -155,11 +155,6 @@ pub(crate) fn eval_range_contained_by_range(left: &Value, right: &Value) -> DbRe
     eval_range_contains_range(right, left)
 }
 
-#[expect(dead_code, reason = "reserved for future planner/operator wiring")]
-pub(crate) fn eval_elem_contained_by_range(left: &Value, right: &Value) -> DbResult<Value> {
-    eval_range_contains_elem(right, left)
-}
-
 pub(crate) fn eval_range_overlap(left: &Value, right: &Value) -> DbResult<Value> {
     if left.is_null() || right.is_null() {
         return Ok(Value::Null);
@@ -167,28 +162,6 @@ pub(crate) fn eval_range_overlap(left: &Value, right: &Value) -> DbResult<Value>
     let r1 = text_to_range(left)?;
     let r2 = text_to_range(right)?;
     Ok(Value::Boolean(r1.overlaps(&r2)))
-}
-
-#[allow(dead_code)]
-pub(crate) fn eval_range_union(left: &Value, right: &Value) -> DbResult<Value> {
-    if left.is_null() || right.is_null() {
-        return Ok(Value::Null);
-    }
-    let r1 = text_to_range(left)?;
-    let r2 = text_to_range(right)?;
-    let result = r1.union(&r2)?;
-    Ok(Value::Text(result.to_pg_text()))
-}
-
-#[allow(dead_code)]
-pub(crate) fn eval_range_intersect(left: &Value, right: &Value) -> DbResult<Value> {
-    if left.is_null() || right.is_null() {
-        return Ok(Value::Null);
-    }
-    let r1 = text_to_range(left)?;
-    let r2 = text_to_range(right)?;
-    let result = r1.intersect(&r2)?;
-    Ok(Value::Text(result.to_pg_text()))
 }
 
 pub(crate) fn eval_range_difference(left: &Value, right: &Value) -> DbResult<Value> {
@@ -201,42 +174,8 @@ pub(crate) fn eval_range_difference(left: &Value, right: &Value) -> DbResult<Val
     Ok(Value::Text(result.to_pg_text()))
 }
 
-#[expect(dead_code, reason = "reserved for future planner/operator wiring")]
-pub(crate) fn eval_range_eq(left: &Value, right: &Value) -> DbResult<Value> {
-    if left.is_null() || right.is_null() {
-        return Ok(Value::Null);
-    }
-    let r1 = text_to_range(left)?;
-    let r2 = text_to_range(right)?;
-    Ok(Value::Boolean(r1.cmp_range(&r2) == Some(Ordering::Equal)))
-}
-
-#[expect(dead_code, reason = "reserved for future planner/operator wiring")]
-pub(crate) fn eval_range_lt(left: &Value, right: &Value) -> DbResult<Value> {
-    if left.is_null() || right.is_null() {
-        return Ok(Value::Null);
-    }
-    let r1 = text_to_range(left)?;
-    let r2 = text_to_range(right)?;
-    Ok(Value::Boolean(r1.cmp_range(&r2) == Some(Ordering::Less)))
-}
-
 pub(crate) fn eval_range_adjacent(left: &Value, right: &Value) -> DbResult<Value> {
     super::eval_range_adjacent_generic(left, right)
-}
-
-pub(crate) fn eval_range_strictly_left(left: &Value, right: &Value) -> DbResult<Value> {
-    super::eval_range_strictly_left_generic(left, right)
-}
-
-#[expect(dead_code, reason = "reserved for future planner/operator wiring")]
-pub(crate) fn eval_range_strictly_right(left: &Value, right: &Value) -> DbResult<Value> {
-    super::eval_range_strictly_right_generic(left, right)
-}
-
-#[expect(dead_code, reason = "reserved for future planner/operator wiring")]
-pub(crate) fn eval_range_not_extend_right(left: &Value, right: &Value) -> DbResult<Value> {
-    super::eval_range_not_extend_right_generic(left, right)
 }
 
 // =====================================================================

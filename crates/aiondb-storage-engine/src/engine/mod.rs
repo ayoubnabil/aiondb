@@ -10,13 +10,13 @@ mod gin;
 mod heap;
 mod helpers;
 mod hnsw;
-mod ivf_flat;
 mod index_ops;
+mod ivf_flat;
 mod paged_snapshot;
 mod paged_tables;
+mod paged_wal_ops;
 mod recovery;
 pub mod row_lock;
-mod paged_wal_ops;
 mod savepoints;
 mod snapshot;
 mod txn;
@@ -578,7 +578,6 @@ pub(crate) struct StorageState {
     tables: BTreeMap<RelationId, TableData>,
     indexes: BTreeMap<IndexId, IndexData>,
     hnsw_indexes: BTreeMap<IndexId, HnswIndex>,
-    #[allow(dead_code)]
     ivf_indexes: BTreeMap<IndexId, IvfFlatIndex>,
     gin_indexes: BTreeMap<IndexId, GinIndex>,
     active_txns: BTreeMap<TxnId, PendingTransaction>,
@@ -3095,10 +3094,7 @@ impl InMemoryStorage {
 
     /// Return per-index metrics for an IVF-flat vector index, or `None`
     /// when no such index is registered.
-    pub fn ivf_flat_index_stats(
-        &self,
-        index_id: IndexId,
-    ) -> DbResult<Option<IvfFlatIndexStats>> {
+    pub fn ivf_flat_index_stats(&self, index_id: IndexId) -> DbResult<Option<IvfFlatIndexStats>> {
         let state = self.read_state()?;
         Ok(state
             .ivf_indexes
@@ -3109,20 +3105,12 @@ impl InMemoryStorage {
     /// Enumerate all registered IVF-flat vector indexes and return their
     /// `(IndexId, RelationId, IvfFlatIndexStats)` triples in `BTreeMap`
     /// order.
-    pub fn list_ivf_flat_indexes(
-        &self,
-    ) -> DbResult<Vec<(IndexId, RelationId, IvfFlatIndexStats)>> {
+    pub fn list_ivf_flat_indexes(&self) -> DbResult<Vec<(IndexId, RelationId, IvfFlatIndexStats)>> {
         let state = self.read_state()?;
         Ok(state
             .ivf_indexes
             .iter()
-            .map(|(index_id, index)| {
-                (
-                    *index_id,
-                    index.descriptor().table_id,
-                    index.index_stats(),
-                )
-            })
+            .map(|(index_id, index)| (*index_id, index.descriptor().table_id, index.index_stats()))
             .collect())
     }
 
@@ -3135,9 +3123,7 @@ impl InMemoryStorage {
         Ok(state
             .hnsw_indexes
             .iter()
-            .map(|(index_id, index)| {
-                (*index_id, index.descriptor.table_id, index.index_stats())
-            })
+            .map(|(index_id, index)| (*index_id, index.descriptor.table_id, index.index_stats()))
             .collect())
     }
 
@@ -3228,6 +3214,6 @@ fn values_match_storage_filter(value: &Value, filter_value: &Value) -> bool {
 // ---------------------------------------------------------------------------
 
 #[cfg(test)]
-mod tests;
+mod test_helpers;
 #[cfg(test)]
-mod tests_v01;
+mod tests;

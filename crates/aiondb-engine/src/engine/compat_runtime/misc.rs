@@ -31,7 +31,6 @@ fn truncate_pg_identifier(value: &str) -> String {
 }
 
 impl Engine {
-    #[allow(dead_code)]
     pub(super) fn resolve_inherits_parent_table(
         &self,
         session: &SessionHandle,
@@ -477,10 +476,7 @@ impl Engine {
                 }
                 Ok(Some(vec![super::support::command_ok("ALTER DATABASE")]))
             }
-            ParsedCompatDatabaseCommand::AlterSetTablespace {
-                name,
-                tablespace: _,
-            } => {
+            ParsedCompatDatabaseCommand::AlterSetTablespace { name } => {
                 self.alter_database_mutation(&name, |catalog, id| {
                     catalog
                         .set_database_tablespace(id, Some(aiondb_cluster::TablespaceId::PG_DEFAULT))
