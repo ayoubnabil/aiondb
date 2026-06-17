@@ -1063,7 +1063,7 @@ fn storage_backend_spec(data_dir: &Path, runtime_config: &RuntimeConfig) -> Stor
                 buffer_pool: StorageBufferPoolConfig {
                     table_frames: runtime_config.storage.table_pool_frames,
                     snapshot_frames: runtime_config.storage.snapshot_pool_frames,
-                    index_frames: runtime_config.storage.table_pool_frames,
+                    index_frames: runtime_config.storage.index_pool_frames,
                 },
                 max_open_files: runtime_config.storage.max_open_files,
                 wal_group_commit_delay_micros: runtime_config.storage.wal_group_commit_delay_micros,
@@ -1120,7 +1120,7 @@ fn durable_storage_options(data_dir: &Path, runtime_config: &RuntimeConfig) -> S
     storage_options.buffer_pool = StorageBufferPoolConfig {
         table_frames: runtime_config.storage.table_pool_frames,
         snapshot_frames: runtime_config.storage.snapshot_pool_frames,
-        index_frames: runtime_config.storage.table_pool_frames,
+        index_frames: runtime_config.storage.index_pool_frames,
     };
     storage_options.max_open_files = runtime_config.storage.max_open_files;
     storage_options.min_wal_keep_segments = runtime_config.replication.wal_keep_segments;

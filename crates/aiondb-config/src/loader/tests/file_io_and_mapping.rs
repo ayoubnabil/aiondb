@@ -168,6 +168,17 @@ fn map_storage_snapshot_pool_frames() {
 }
 
 #[test]
+fn map_storage_index_pool_frames() {
+    let mut entries = HashMap::new();
+    entries.insert(
+        "AIONDB_STORAGE_INDEX_POOL_FRAMES".to_owned(),
+        "384".to_owned(),
+    );
+    let cfg = load_from_map(entries).unwrap();
+    assert_eq!(cfg.storage.index_pool_frames, 384);
+}
+
+#[test]
 fn map_storage_wal_group_commit_delay_micros() {
     let mut entries = HashMap::new();
     entries.insert(

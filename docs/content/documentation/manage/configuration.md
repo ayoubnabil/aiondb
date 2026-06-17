@@ -117,6 +117,24 @@ AIONDB_ENGINE_POOL_QUEUE_DEPTH=64
 AIONDB_ENGINE_DISABLE_PARSED_SQL_FINGERPRINT_CACHE=false
 ```
 
+### Storage buffer pools
+
+```bash
+AIONDB_STORAGE_TABLE_POOL_FRAMES=8192
+AIONDB_STORAGE_SNAPSHOT_POOL_FRAMES=2048
+AIONDB_STORAGE_INDEX_POOL_FRAMES=6144
+```
+
+Each frame caches one 8 KiB page. `TABLE` sizes the paged table store,
+`SNAPSHOT` the paged snapshot store, and `INDEX` the durable index page
+pool. The defaults shown above are the shipped defaults and total 128 MiB,
+matching PostgreSQL's `shared_buffers` default.
+
+The pools are fixed-size and are not resized based on host RAM. On machines
+with 1 GiB of RAM or less, lower the frame counts (for example
+`1024`/`256`/`768` for a 16 MiB total). Every value must be at least `1`;
+the loader rejects `0`.
+
 ### Replication
 
 ```bash

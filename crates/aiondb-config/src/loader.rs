@@ -172,6 +172,9 @@ fn load_from_map(entries: HashMap<String, String>) -> DbResult<RuntimeConfig> {
             "AIONDB_STORAGE_SNAPSHOT_POOL_FRAMES" => {
                 config.storage.snapshot_pool_frames = parse_usize(key, value)?;
             }
+            "AIONDB_STORAGE_INDEX_POOL_FRAMES" => {
+                config.storage.index_pool_frames = parse_usize(key, value)?;
+            }
             "AIONDB_STORAGE_DURABLE_WAL_COMMIT_POLICY" => {
                 config.storage.durable_wal_commit_policy =
                     parse_durable_wal_commit_policy(key, value)?;
@@ -613,6 +616,11 @@ fn validate_config(config: &RuntimeConfig) -> DbResult<()> {
     if config.storage.snapshot_pool_frames == 0 {
         return Err(DbError::internal(
             "AIONDB_STORAGE_SNAPSHOT_POOL_FRAMES must be >= 1",
+        ));
+    }
+    if config.storage.index_pool_frames == 0 {
+        return Err(DbError::internal(
+            "AIONDB_STORAGE_INDEX_POOL_FRAMES must be >= 1",
         ));
     }
 

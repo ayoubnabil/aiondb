@@ -327,10 +327,15 @@ pub struct StorageBufferPoolConfig {
 
 impl Default for StorageBufferPoolConfig {
     fn default() -> Self {
+        // 16_384 frames total = 128 MiB at 8K pages, matching PostgreSQL's
+        // `shared_buffers` default. Tables get the largest share (heap pages
+        // dominate scans), indexes the next (point lookups), snapshots the
+        // smallest (mostly sequential checkpoint I/O with little re-read
+        // locality).
         Self {
-            table_frames: 256,
-            snapshot_frames: 64,
-            index_frames: 256,
+            table_frames: 8192,    // 64 MiB
+            snapshot_frames: 2048, // 16 MiB
+            index_frames: 6144,    // 48 MiB
         }
     }
 }

@@ -4,8 +4,12 @@ pub const DEFAULT_STORAGE_DATA_DIR: &str = "./data";
 pub const DEFAULT_SERVER_STORAGE_DATA_DIR: &str = "./data/aiondb";
 pub const DEFAULT_STORAGE_PAGE_SIZE: usize = 8192;
 pub const DEFAULT_STORAGE_MAX_OPEN_FILES: usize = 256;
-pub const DEFAULT_STORAGE_TABLE_POOL_FRAMES: usize = 256;
-pub const DEFAULT_STORAGE_SNAPSHOT_POOL_FRAMES: usize = 64;
+// Buffer pool defaults total 16_384 frames = 128 MiB at 8 KiB pages,
+// matching PostgreSQL's `shared_buffers` default. Tables get the largest
+// share, indexes the next, snapshots the smallest.
+pub const DEFAULT_STORAGE_TABLE_POOL_FRAMES: usize = 8192;
+pub const DEFAULT_STORAGE_SNAPSHOT_POOL_FRAMES: usize = 2048;
+pub const DEFAULT_STORAGE_INDEX_POOL_FRAMES: usize = 6144;
 pub const DEFAULT_STORAGE_BACKEND: StorageBackend = StorageBackend::Durable;
 pub const DEFAULT_STORAGE_EVICTION_THRESHOLD_PERCENT: u8 = 70;
 pub const DEFAULT_STORAGE_DURABLE_WAL_COMMIT_POLICY: DurableWalCommitPolicy =
@@ -86,6 +90,7 @@ pub struct StorageConfig {
     pub max_open_files: usize,
     pub table_pool_frames: usize,
     pub snapshot_pool_frames: usize,
+    pub index_pool_frames: usize,
     /// Percentage of `memory_limit_bytes` at which proactive eviction of cold
     /// table data to the paged store begins. Valid range: 1..=99. Default: 70.
     pub eviction_threshold_percent: u8,
@@ -107,6 +112,7 @@ impl Default for StorageConfig {
             max_open_files: DEFAULT_STORAGE_MAX_OPEN_FILES,
             table_pool_frames: DEFAULT_STORAGE_TABLE_POOL_FRAMES,
             snapshot_pool_frames: DEFAULT_STORAGE_SNAPSHOT_POOL_FRAMES,
+            index_pool_frames: DEFAULT_STORAGE_INDEX_POOL_FRAMES,
             eviction_threshold_percent: DEFAULT_STORAGE_EVICTION_THRESHOLD_PERCENT,
             durable_wal_commit_policy: DEFAULT_STORAGE_DURABLE_WAL_COMMIT_POLICY,
             wal_group_commit_delay_micros: DEFAULT_STORAGE_WAL_GROUP_COMMIT_DELAY_MICROS,
@@ -151,18 +157,36 @@ mod tests {
     }
 
     #[test]
-    fn default_table_pool_frames_is_256() {
+    fn default_table_pool_frames_is_8192() {
         let cfg = StorageConfig::default();
         assert_eq!(cfg.table_pool_frames, DEFAULT_STORAGE_TABLE_POOL_FRAMES);
+        assert_eq!(cfg.table_pool_frames, 8192);
     }
 
     #[test]
-    fn default_snapshot_pool_frames_is_64() {
+    fn default_snapshot_pool_frames_is_2048() {
         let cfg = StorageConfig::default();
         assert_eq!(
             cfg.snapshot_pool_frames,
             DEFAULT_STORAGE_SNAPSHOT_POOL_FRAMES
         );
+        assert_eq!(cfg.snapshot_pool_frames, 2048);
+    }
+
+    #[test]
+    fn default_index_pool_frames_is_6144() {
+        let cfg = StorageConfig::default();
+        assert_eq!(cfg.index_pool_frames, DEFAULT_STORAGE_INDEX_POOL_FRAMES);
+        assert_eq!(cfg.index_pool_frames, 6144);
+    }
+
+    #[test]
+    fn default_buffer_pool_frames_total_128_mib_at_8k_pages() {
+        let cfg = StorageConfig::default();
+        let total_bytes =
+            (cfg.table_pool_frames + cfg.snapshot_pool_frames + cfg.index_pool_frames)
+                * DEFAULT_STORAGE_PAGE_SIZE;
+        assert_eq!(total_bytes, 128 * 1024 * 1024);
     }
 
     #[test]
@@ -232,6 +256,7 @@ mod tests {
         assert!(dbg.contains("max_open_files"));
         assert!(dbg.contains("table_pool_frames"));
         assert!(dbg.contains("snapshot_pool_frames"));
+        assert!(dbg.contains("index_pool_frames"));
         assert!(dbg.contains("durable_wal_commit_policy"));
         assert!(dbg.contains("wal_group_commit_delay_micros"));
     }
@@ -412,6 +437,7 @@ mod tests {
             max_open_files: 0,
             table_pool_frames: 0,
             snapshot_pool_frames: 0,
+            index_pool_frames: 0,
             eviction_threshold_percent: 0,
             durable_wal_commit_policy: DurableWalCommitPolicy::Never,
             wal_group_commit_delay_micros: 0,
@@ -421,6 +447,7 @@ mod tests {
         assert_eq!(cfg.data_dir, PathBuf::new());
         assert_eq!(cfg.table_pool_frames, 0);
         assert_eq!(cfg.snapshot_pool_frames, 0);
+        assert_eq!(cfg.index_pool_frames, 0);
     }
 
     // --- power-of-two page sizes ---

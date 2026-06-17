@@ -151,6 +151,13 @@ fn validate_rejects_zero_snapshot_pool_frames() {
 }
 
 #[test]
+fn validate_rejects_zero_index_pool_frames() {
+    let mut config = RuntimeConfig::default();
+    config.storage.index_pool_frames = 0;
+    assert!(validate_config(&config).is_err());
+}
+
+#[test]
 fn validate_rejects_zero_max_result_rows() {
     let mut config = RuntimeConfig::default();
     config.limits.max_result_rows = 0;
