@@ -109,12 +109,47 @@ fn parse_cli_args_accepts_project_friendly_startup_flags() {
 }
 
 #[test]
+fn parse_cli_args_accepts_serve_subcommand_with_config_flag() {
+    let args = vec![
+        "aiondb".to_owned(),
+        "serve".to_owned(),
+        "--config".to_owned(),
+        "/etc/aiondb/aiondb.conf".to_owned(),
+    ];
+
+    let cli = parse_cli_args_from(&args);
+    assert_eq!(cli.command, CliCommand::Serve);
+    assert_eq!(
+        cli.config_file,
+        Some(PathBuf::from("/etc/aiondb/aiondb.conf"))
+    );
+}
+
+#[test]
+fn parse_cli_args_accepts_init_subcommand_with_data_dir_and_output() {
+    let args = vec![
+        "aiondb".to_owned(),
+        "init".to_owned(),
+        "--data-dir".to_owned(),
+        "/srv/aiondb-data".to_owned(),
+        "--output".to_owned(),
+        "/etc/aiondb/aiondb.conf".to_owned(),
+    ];
+
+    let cli = parse_cli_args_from(&args);
+    assert_eq!(cli.command, CliCommand::Init);
+    assert_eq!(cli.data_dir, Some(PathBuf::from("/srv/aiondb-data")));
+    assert_eq!(cli.dump_output.as_deref(), Some("/etc/aiondb/aiondb.conf"));
+}
+
+#[test]
 fn cli_runtime_overrides_replace_pgwire_listen_addr() {
     let mut config = RuntimeConfig::default();
     let cli = CliArgs {
         listen_addr: Some("127.0.0.1:6543".to_owned()),
         ..CliArgs {
             command: CliCommand::Serve,
+            config_file: None,
             data_dir: None,
             storage_backend: None,
             listen_addr: None,
@@ -1567,6 +1602,222 @@ fn prometheus_label_escape_handles_special_characters() {
         prometheus_escape_label_value("node\"x\\y\nz"),
         "node\\\"x\\\\y\\nz"
     );
+}
+
+#[test]
+fn config_file_entries_reject_missing_file() {
+    let missing = unique_test_data_dir().join("missing.conf");
+    let err = parse_config_file_entries(&missing).expect_err("missing file must fail");
+    assert!(err.contains("failed to read config file"), "got: {err}");
+}
+
+#[test]
+fn config_file_entries_reject_unknown_keys() {
+    let dir = unique_test_data_dir();
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("unknown.conf");
+    fs::write(&path, "AIONDB_NOT_A_REAL_KEY=1\n").expect("write config");
+
+    let err = parse_config_file_entries(&path).expect_err("unknown key must fail");
+    assert!(err.contains("unknown configuration key"), "got: {err}");
+    assert!(err.contains("AIONDB_NOT_A_REAL_KEY"), "got: {err}");
+
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn config_file_entries_reject_malformed_lines() {
+    let dir = unique_test_data_dir();
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("malformed.conf");
+    fs::write(&path, "AIONDB_PGWIRE_LISTEN_ADDR 127.0.0.1:5432\n").expect("write config");
+
+    let err = parse_config_file_entries(&path).expect_err("malformed line must fail");
+    assert!(err.contains("expected KEY=VALUE"), "got: {err}");
+
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn config_file_entries_reject_duplicate_keys() {
+    let dir = unique_test_data_dir();
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("duplicate.conf");
+    fs::write(
+        &path,
+        "AIONDB_PGWIRE_LISTEN_ADDR=127.0.0.1:5432\nAIONDB_PGWIRE_LISTEN_ADDR=127.0.0.1:5433\n",
+    )
+    .expect("write config");
+
+    let err = parse_config_file_entries(&path).expect_err("duplicate key must fail");
+    assert!(err.contains("duplicate configuration key"), "got: {err}");
+
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn config_file_entries_skip_comments_and_blank_lines() {
+    let dir = unique_test_data_dir();
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("commented.conf");
+    fs::write(
+        &path,
+        "# a comment\n\n  AIONDB_PGWIRE_LISTEN_ADDR = 127.0.0.1:6000 \n",
+    )
+    .expect("write config");
+
+    let entries = parse_config_file_entries(&path).expect("config must parse");
+    assert_eq!(
+        entries,
+        vec![(
+            "AIONDB_PGWIRE_LISTEN_ADDR".to_owned(),
+            "127.0.0.1:6000".to_owned()
+        )]
+    );
+
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn config_file_environment_prefers_real_env_over_file_values() {
+    let dir = unique_test_data_dir();
+    fs::create_dir_all(&dir).expect("create temp dir");
+    let path = dir.join("aiondb.conf");
+    fs::write(
+        &path,
+        "AIONDB_PGWIRE_MAX_CONNECTIONS=55\nAIONDB_PGWIRE_IDLE_TIMEOUT_MS=123456\n",
+    )
+    .expect("write config");
+
+    // with_env_var holds the process-wide env lock for the whole closure.
+    with_env_var("AIONDB_PGWIRE_MAX_CONNECTIONS", "77", || {
+        std::env::remove_var("AIONDB_PGWIRE_IDLE_TIMEOUT_MS");
+
+        apply_config_file_environment(&path).expect("apply config file");
+
+        // Real env var wins over the file; file fills unset keys.
+        assert_eq!(
+            std::env::var("AIONDB_PGWIRE_MAX_CONNECTIONS").as_deref(),
+            Ok("77")
+        );
+        assert_eq!(
+            std::env::var("AIONDB_PGWIRE_IDLE_TIMEOUT_MS").as_deref(),
+            Ok("123456")
+        );
+
+        let config = aiondb_config::load_from_env().expect("load merged configuration");
+        assert_eq!(config.pgwire.max_connections, 77);
+        assert_eq!(config.pgwire.idle_timeout, Duration::from_millis(123_456));
+
+        std::env::remove_var("AIONDB_PGWIRE_IDLE_TIMEOUT_MS");
+    });
+
+    fs::remove_dir_all(&dir).expect("cleanup");
+}
+
+#[test]
+fn init_command_creates_data_dir_and_private_config_with_valid_credentials() {
+    let data_dir = unique_test_data_dir();
+
+    let outcome = run_init_command(data_dir.clone(), None).expect("init should succeed");
+
+    assert_eq!(outcome.data_dir, data_dir);
+    assert_eq!(outcome.config_path, data_dir.join(INIT_CONFIG_FILE_NAME));
+    assert_eq!(outcome.bootstrap_user, INIT_BOOTSTRAP_USER);
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        let config_mode = fs::metadata(&outcome.config_path)
+            .expect("config metadata")
+            .permissions()
+            .mode();
+        assert_eq!(config_mode & 0o777, 0o600, "config file must be 0600");
+        let dir_mode = fs::metadata(&data_dir)
+            .expect("data dir metadata")
+            .permissions()
+            .mode();
+        assert_eq!(dir_mode & 0o777, 0o700, "data dir must be 0700");
+    }
+
+    // The generated file must round-trip through the --config parser: every
+    // key it contains is known, and the credentials are stored verbatim.
+    let entries =
+        parse_config_file_entries(&outcome.config_path).expect("generated config must parse");
+    let map: HashMap<String, String> = entries.into_iter().collect();
+    assert_eq!(
+        map.get("AIONDB_STORAGE_DATA_DIR"),
+        Some(&data_dir.display().to_string())
+    );
+    assert_eq!(
+        map.get("AIONDB_BOOTSTRAP_USER"),
+        Some(&outcome.bootstrap_user)
+    );
+    assert_eq!(
+        map.get("AIONDB_BOOTSTRAP_PASSWORD"),
+        Some(&outcome.bootstrap_password)
+    );
+    assert!(map.contains_key("AIONDB_PGWIRE_LISTEN_ADDR"));
+    assert!(map.contains_key("AIONDB_OBSERVABILITY_BIND"));
+    assert!(map.contains_key("AIONDB_OBSERVABILITY_PORT"));
+
+    // The generated credentials must pass the real server password policy.
+    let config = test_runtime_config(StorageBackend::InMemory);
+    let engine = build_server_engine(None, &config, StorageBackend::InMemory, false)
+        .expect("build server test engine");
+    engine
+        .bootstrap_role(&outcome.bootstrap_user, &outcome.bootstrap_password, true)
+        .expect("generated credentials must satisfy the server password policy");
+
+    fs::remove_dir_all(&data_dir).expect("cleanup");
+}
+
+#[test]
+fn generated_bootstrap_passwords_repeatedly_pass_server_password_policy() {
+    let config = test_runtime_config(StorageBackend::InMemory);
+    let engine = build_server_engine(None, &config, StorageBackend::InMemory, false)
+        .expect("build server test engine");
+    for index in 0..8 {
+        let password = generate_bootstrap_password().expect("generate password");
+        assert_eq!(password.chars().count(), INIT_BOOTSTRAP_PASSWORD_LENGTH);
+        engine
+            .bootstrap_role(&format!("generated_role_{index}"), &password, false)
+            .expect("generated password must satisfy the server password policy");
+    }
+}
+
+#[test]
+fn init_command_refuses_non_empty_data_dir() {
+    let data_dir = unique_test_data_dir();
+    fs::create_dir_all(&data_dir).expect("create data dir");
+    fs::write(data_dir.join("existing.file"), b"data").expect("seed file");
+
+    let err = run_init_command(data_dir.clone(), None).expect_err("init must refuse non-empty dir");
+    assert!(err.contains("refusing to initialize"), "got: {err}");
+
+    fs::remove_dir_all(&data_dir).expect("cleanup");
+}
+
+#[test]
+fn init_command_refuses_existing_config_file() {
+    let base = unique_test_data_dir();
+    fs::create_dir_all(&base).expect("create base dir");
+    let config_path = base.join("aiondb.conf");
+    fs::write(&config_path, b"# existing\n").expect("seed config");
+    let data_dir = base.join("data");
+
+    let err = run_init_command(data_dir, Some(config_path.display().to_string()))
+        .expect_err("init must refuse existing config file");
+    assert!(err.contains("refusing to overwrite"), "got: {err}");
+
+    fs::remove_dir_all(&base).expect("cleanup");
+}
+
+#[test]
+fn init_command_rejects_parent_dir_components_in_data_dir() {
+    let err = run_init_command(PathBuf::from("./data/../aiondb-init-test"), None)
+        .expect_err("init must reject '..' components");
+    assert!(err.contains(".."), "got: {err}");
 }
 
 #[test]

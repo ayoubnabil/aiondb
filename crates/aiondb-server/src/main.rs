@@ -21,6 +21,10 @@
 //! * `--ephemeral` -- run entirely in memory with no persistence.  **For
 //!   test/development only.**  Equivalent to `--storage-backend in_memory` or
 //!   setting `AIONDB_IN_MEMORY=true`.
+//! * `--config <path>` -- load configuration from a `KEY=VALUE` file.  Real
+//!   `AIONDB_*` environment variables take precedence over file values
+//!   (priority: environment > file > built-in defaults).  Unknown keys in the
+//!   file are rejected.
 //!
 //! # Environment variables
 //!
@@ -100,6 +104,11 @@ const EXPERIMENTAL_DISTRIBUTED_ENV: &str = "AIONDB_ENABLE_EXPERIMENTAL_DISTRIBUT
 const BOLT_COMPAT_ENABLE_ENV: &str = "AIONDB_ENABLE_BOLT_COMPAT";
 const BOLT_COMPAT_BIND_ENV: &str = "AIONDB_BOLT_COMPAT_BIND";
 const BOLT_COMPAT_PORT_ENV: &str = "AIONDB_BOLT_COMPAT_PORT";
+const INIT_CONFIG_FILE_NAME: &str = "aiondb.conf";
+const INIT_BOOTSTRAP_USER: &str = "admin";
+const INIT_BOOTSTRAP_PASSWORD_LENGTH: usize = 24;
+/// Mirrors the size cap enforced by `aiondb_config::loader` on config files.
+const SERVER_MAX_CONFIG_FILE_BYTES: u64 = 1024 * 1024;
 const MIB: u64 = 1024 * 1024;
 const GIB: u64 = 1024 * MIB;
 const MEMORY_GUARD_FALLBACK_HOST_BYTES: u64 = 8 * GIB;
@@ -129,6 +138,8 @@ const MEMORY_GUARD_TIER16_MAX_RECURSIVE_ROWS: usize = 500_000;
 const MEMORY_GUARD_TIER16_MAX_RECURSIVE_ITERS: usize = 5_000;
 const SERVER_MIN_INTER_NODE_AUTH_TOKEN_BYTES: usize = 32;
 const SERVER_MIN_PASSWORD_LENGTH: usize = 12;
+// `aiondb init` credentials must satisfy the server password baseline.
+const _: () = assert!(INIT_BOOTSTRAP_PASSWORD_LENGTH >= SERVER_MIN_PASSWORD_LENGTH);
 const SERVER_DEFAULT_MAX_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 15);
 const SERVER_DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_secs(60 * 60 * 4);
 const SERVER_DEFAULT_MAX_TRANSACTION_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 10);
@@ -1187,6 +1198,8 @@ async fn init_observability_server(
 /// Minimal CLI argument parsing (no external dependency).
 struct CliArgs {
     command: CliCommand,
+    /// Explicit `--config <path>` value, if provided.
+    config_file: Option<PathBuf>,
     /// Explicit `--data-dir <path>` value, if provided.
     data_dir: Option<PathBuf>,
     /// Explicit `--storage-backend <backend>` value, if provided.
@@ -1201,6 +1214,8 @@ struct CliArgs {
     observability_bind: Option<String>,
     observability_port: Option<u16>,
     disable_observability: bool,
+    /// `--output <path>` value: relative backup path for `dump`, config file
+    /// path for `init`.
     dump_output: Option<String>,
     restore_input: Option<String>,
 }
@@ -1208,6 +1223,7 @@ struct CliArgs {
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 enum CliCommand {
     Serve,
+    Init,
     Doctor,
     Upgrade,
     Dump,
@@ -1221,6 +1237,8 @@ AionDB server
 
 Usage:
   aiondb [OPTIONS]
+  aiondb serve [OPTIONS]
+  aiondb init [--data-dir <path>] [--output <config path>]
   aiondb doctor --data-dir <path>
   aiondb upgrade --data-dir <path>
   aiondb dump --data-dir <path> --output <relative.sql>
@@ -1232,6 +1250,13 @@ Options:
 
   --version, -V
       Print the AionDB server version and exit.
+
+  --config <path>
+      Load configuration from a KEY=VALUE file using the same keys as the
+      AIONDB_* environment variables. Real environment variables take
+      precedence over file values (priority: environment > file > defaults).
+      Startup fails if the file is missing, unreadable, or contains an
+      unknown key.
 
   --ephemeral
       Run fully in memory. Data is lost when the process exits.
@@ -1267,6 +1292,17 @@ Options:
       Disable the HTTP observability endpoint entirely.
 
 Commands:
+  serve
+      Start the server. This is the default when no command is given.
+
+  init
+      Prepare a local instance: create the data directory, write a commented
+      aiondb.conf (owner read/write only) with strong random bootstrap
+      credentials, and print the exact command to start the server. Refuses
+      to overwrite a non-empty data directory or an existing config file.
+      Use --output <path> to write the config file somewhere other than
+      <data-dir>/aiondb.conf.
+
   doctor
       Inspect a data directory without opening it for writes. Prints storage
       format version, corruption findings, WAL/snapshot/page status, and
@@ -1344,6 +1380,7 @@ fn print_cli_version() {
 
 fn parse_cli_args_from(args: &[String]) -> CliArgs {
     let mut command = CliCommand::Serve;
+    let mut config_file: Option<PathBuf> = None;
     let mut data_dir: Option<PathBuf> = None;
     let mut storage_backend: Option<StorageBackend> = None;
     let mut listen_addr = None;
@@ -1359,6 +1396,14 @@ fn parse_cli_args_from(args: &[String]) -> CliArgs {
     let mut i = 1;
     if let Some(first) = args.get(1) {
         match first.as_str() {
+            "serve" => {
+                command = CliCommand::Serve;
+                i = 2;
+            }
+            "init" => {
+                command = CliCommand::Init;
+                i = 2;
+            }
             "doctor" => {
                 command = CliCommand::Doctor;
                 i = 2;
@@ -1387,6 +1432,14 @@ fn parse_cli_args_from(args: &[String]) -> CliArgs {
             "--version" | "-V" => {
                 print_cli_version();
                 std::process::exit(0);
+            }
+            "--config" => {
+                i += 1;
+                if i >= args.len() {
+                    eprintln!("error: --config requires a path argument");
+                    std::process::exit(1);
+                }
+                config_file = Some(PathBuf::from(&args[i]));
             }
             "--listen-addr" => {
                 i += 1;
@@ -1465,7 +1518,7 @@ fn parse_cli_args_from(args: &[String]) -> CliArgs {
             "--output" => {
                 i += 1;
                 if i >= args.len() {
-                    eprintln!("error: --output requires a relative backup path");
+                    eprintln!("error: --output requires a path argument");
                     std::process::exit(1);
                 }
                 dump_output = Some(args[i].clone());
@@ -1503,6 +1556,7 @@ fn parse_cli_args_from(args: &[String]) -> CliArgs {
 
     CliArgs {
         command,
+        config_file,
         data_dir,
         storage_backend,
         listen_addr,
@@ -1527,6 +1581,437 @@ fn apply_cli_runtime_overrides(cli: &CliArgs, config: &mut RuntimeConfig) {
     if let Some(listen_addr) = &cli.listen_addr {
         config.pgwire.listen_addr.clone_from(listen_addr);
     }
+}
+
+/// Every configuration key accepted in a `--config` file.
+///
+/// This is the union of the keys recognized by
+/// `aiondb_config::loader::load_from_map` and the server-only environment
+/// variables consumed directly by this binary. Keep it in sync when adding a
+/// key to either place; a stale list fails loudly (`--config` rejects the new
+/// key), never silently.
+const CONFIG_FILE_KNOWN_KEYS: &[&str] = &[
+    // Meta / server-runtime keys.
+    "AIONDB_CONFIG_STRICT",
+    "AIONDB_IN_MEMORY",
+    "AIONDB_ALLOW_UNENCRYPTED_STORAGE",
+    "AIONDB_OBSERVABILITY_BIND",
+    "AIONDB_OBSERVABILITY_PORT",
+    "AIONDB_OBSERVABILITY_FAIL_FAST",
+    "AIONDB_DISTRIBUTED_FRAGMENT_TRANSPORT_FAIL_FAST",
+    "AIONDB_ALLOW_PUBLIC_OBSERVABILITY",
+    "AIONDB_DISABLE_MEMORY_GUARD",
+    "AIONDB_ENGINE_DISABLE_PARSED_SQL_FINGERPRINT_CACHE",
+    "AIONDB_REPLICATION_PROMOTE_ON_START",
+    "AIONDB_PGWIRE_COPY_IN_MAX_BUFFER",
+    "AIONDB_PGWIRE_COPY_IN_TOTAL_TIMEOUT_MS",
+    "AIONDB_STORAGE_MAX_SNAPSHOT_BYTES",
+    // Server-only keys consumed by this binary (not by aiondb-config).
+    "AIONDB_BOOTSTRAP_USER",
+    "AIONDB_BOOTSTRAP_PASSWORD",
+    "AIONDB_BENCH_MODE",
+    "AIONDB_ENABLE_EXPERIMENTAL_DISTRIBUTED",
+    "AIONDB_ENABLE_BOLT_COMPAT",
+    "AIONDB_BOLT_COMPAT_BIND",
+    "AIONDB_BOLT_COMPAT_PORT",
+    "AIONDB_ALLOW_PLAINTEXT_PUBLIC",
+    // Storage.
+    "AIONDB_STORAGE_BACKEND",
+    "AIONDB_STORAGE_DATA_DIR",
+    "AIONDB_STORAGE_PAGE_SIZE",
+    "AIONDB_STORAGE_MAX_OPEN_FILES",
+    "AIONDB_STORAGE_TABLE_POOL_FRAMES",
+    "AIONDB_STORAGE_SNAPSHOT_POOL_FRAMES",
+    "AIONDB_STORAGE_INDEX_POOL_FRAMES",
+    "AIONDB_STORAGE_DURABLE_WAL_COMMIT_POLICY",
+    "AIONDB_STORAGE_WAL_GROUP_COMMIT_DELAY_MICROS",
+    // PgWire.
+    "AIONDB_PGWIRE_LISTEN_ADDR",
+    "AIONDB_PGWIRE_MAX_CONNECTIONS",
+    "AIONDB_PGWIRE_MAX_CONNECTIONS_PER_IP",
+    "AIONDB_PGWIRE_STARTUP_TIMEOUT_MS",
+    "AIONDB_PGWIRE_AUTH_FAILURE_BACKOFF_MS",
+    "AIONDB_PGWIRE_IDLE_TIMEOUT_MS",
+    "AIONDB_PGWIRE_TLS_MODE",
+    "AIONDB_PGWIRE_TLS_CERT_PATH",
+    "AIONDB_PGWIRE_TLS_KEY_PATH",
+    "AIONDB_PGWIRE_TLS_CLIENT_CA_PATH",
+    // Engine pool.
+    "AIONDB_ENGINE_POOL_WORKER_THREADS",
+    "AIONDB_ENGINE_POOL_QUEUE_DEPTH",
+    // Replication.
+    "AIONDB_REPLICATION_ROLE",
+    "AIONDB_REPLICATION_PRIMARY_CONNINFO",
+    "AIONDB_REPLICATION_MAX_WAL_SENDERS",
+    "AIONDB_REPLICATION_WAL_KEEP_SEGMENTS",
+    "AIONDB_REPLICATION_STATUS_INTERVAL_MS",
+    "AIONDB_REPLICATION_SYNCHRONOUS_COMMIT",
+    "AIONDB_REPLICATION_WAL_COMPRESSION",
+    "AIONDB_REPLICATION_WAL_LSN_MODE",
+    "AIONDB_REPLICATION_WRITE_CONCERN",
+    "AIONDB_REPLICATION_FACTOR",
+    "AIONDB_REPLICATION_SYNC_COMMIT_TIMEOUT_MS",
+    // Limits.
+    "AIONDB_LIMITS_STATEMENT_TIMEOUT_MS",
+    "AIONDB_LIMITS_LOCK_TIMEOUT_MS",
+    "AIONDB_LIMITS_MAX_RESULT_ROWS",
+    "AIONDB_LIMITS_MAX_RESULT_BYTES",
+    "AIONDB_LIMITS_MAX_MEMORY_BYTES",
+    "AIONDB_LIMITS_MAX_TEMP_BYTES",
+    "AIONDB_LIMITS_MAX_PARALLEL_WORKERS_PER_QUERY",
+    "AIONDB_LIMITS_MAX_PORTALS",
+    "AIONDB_LIMITS_MAX_PREPARED_STATEMENTS",
+    "AIONDB_LIMITS_MAX_RECURSIVE_ITERATIONS",
+    "AIONDB_LIMITS_MAX_RECURSIVE_ROWS",
+    // Distributed.
+    "AIONDB_DISTRIBUTED_LOOPBACK_NODES",
+    "AIONDB_DISTRIBUTED_ALLOW_UNREGISTERED_LOOPBACK_NODES",
+    "AIONDB_DISTRIBUTED_REMOTE_NODES",
+    "AIONDB_DISTRIBUTED_INTER_NODE_AUTH_TOKEN",
+    "AIONDB_DISTRIBUTED_TLS_CERT_PATH",
+    "AIONDB_DISTRIBUTED_TLS_KEY_PATH",
+    "AIONDB_DISTRIBUTED_TLS_CA_CERT_PATH",
+    "AIONDB_DISTRIBUTED_REQUIRE_TLS",
+    "AIONDB_DISTRIBUTED_FRAGMENT_TRANSPORT_PORT",
+    "AIONDB_DISTRIBUTED_REMOTE_SNAPSHOT_MODE",
+    "AIONDB_DISTRIBUTED_REMOTE_CIRCUIT_BREAKER_FAILURE_THRESHOLD",
+    "AIONDB_DISTRIBUTED_REMOTE_CIRCUIT_BREAKER_RESET_TIMEOUT_MS",
+    "AIONDB_DISTRIBUTED_REMOTE_CONNECT_TIMEOUT_MS",
+    "AIONDB_DISTRIBUTED_REMOTE_MAX_RETRIES",
+    "AIONDB_DISTRIBUTED_REMOTE_RETRY_BACKOFF_MS",
+    // Sharding.
+    "AIONDB_SHARDING_ENABLED",
+    "AIONDB_SHARDING_DEFAULT_SHARD_COUNT",
+    "AIONDB_SHARDING_VIRTUAL_NODES_PER_SHARD",
+    "AIONDB_SHARDING_REPLICATION_FACTOR",
+    "AIONDB_SHARDING_AUTO_REBALANCE",
+    "AIONDB_SHARDING_MAX_LEARNERS_PER_SHARD",
+    "AIONDB_SHARDING_MAX_LEARNERS_PER_NODE",
+    "AIONDB_SHARDING_LEADERSHIP_MAX_TRANSFERS_PER_MAINTENANCE",
+    "AIONDB_SHARDING_LEADERSHIP_MIN_LOAD_DELTA",
+    "AIONDB_SHARDING_NODE_ATTRIBUTES",
+    "AIONDB_SHARDING_PLACEMENT_REQUIRED_ATTRIBUTES",
+    "AIONDB_SHARDING_LEASE_PREFERENCE_ATTRIBUTES",
+    "AIONDB_SHARDING_PLACEMENT_SPREAD_ATTRIBUTES",
+    // High availability.
+    "AIONDB_HA_ENABLED",
+    "AIONDB_HA_NODE_ID",
+    "AIONDB_HA_HEALTH_CHECK_INTERVAL_MS",
+    "AIONDB_HA_HEALTH_CHECK_TIMEOUT_MS",
+    "AIONDB_HA_ELECTION_TIMEOUT_MS",
+    "AIONDB_HA_MAX_FAILOVER_LAG",
+    "AIONDB_HA_CLUSTER_NODES",
+    "AIONDB_HA_PORT",
+    "AIONDB_HA_FENCING_TOKEN_PATH",
+    "AIONDB_HA_AUTH_TOKEN",
+    // Security.
+    "AIONDB_SECURITY_PROFILE",
+    "AIONDB_SECURITY_ALLOW_ANONYMOUS_LOCAL",
+    "AIONDB_SECURITY_MAX_AUTH_FAILURES",
+    "AIONDB_SECURITY_AUTH_LOCKOUT_WINDOW_MS",
+    "AIONDB_SECURITY_DURABLE_AUTH_LOCKOUT",
+    "AIONDB_SECURITY_AUTH_LOCKOUT_STATE_PATH",
+    "AIONDB_SECURITY_DURABLE_AUTH_AUDIT",
+    "AIONDB_SECURITY_AUTH_AUDIT_LOG_PATH",
+    "AIONDB_SECURITY_AUTH_AUDIT_MAX_FILE_SIZE_BYTES",
+    "AIONDB_SECURITY_AUTH_AUDIT_MAX_ROTATED_FILES",
+    "AIONDB_SECURITY_PASSWORD_MIN_LENGTH",
+    "AIONDB_SECURITY_REJECT_ROLE_NAME_AS_PASSWORD",
+    "AIONDB_SECURITY_PASSWORD_REQUIRE_LOWERCASE",
+    "AIONDB_SECURITY_PASSWORD_REQUIRE_UPPERCASE",
+    "AIONDB_SECURITY_PASSWORD_REQUIRE_DIGIT",
+    "AIONDB_SECURITY_PASSWORD_REQUIRE_SYMBOL",
+    "AIONDB_SECURITY_REQUIRE_TLS_FOR_PASSWORD",
+    "AIONDB_SECURITY_ALLOW_EPHEMERAL_USERS",
+    "AIONDB_SECURITY_MAX_SESSION_IDLE_TIMEOUT_MS",
+    "AIONDB_SECURITY_MAX_SESSION_LIFETIME_MS",
+    "AIONDB_SECURITY_MAX_CONCURRENT_SESSIONS_PER_ROLE",
+    "AIONDB_SECURITY_MAX_TRANSACTION_IDLE_TIMEOUT_MS",
+    "AIONDB_SECURITY_DDL_AUDIT_ENABLED",
+];
+
+/// Parse a `--config` file into ordered `KEY=VALUE` entries.
+///
+/// Same line format as `aiondb_config::load_from_file`: blank lines and lines
+/// starting with `#` are ignored, everything else must be `KEY=VALUE`.
+/// Fail-fast: unknown or duplicate keys are errors, never silently ignored.
+fn parse_config_file_entries(path: &Path) -> Result<Vec<(String, String)>, String> {
+    let file_len = std::fs::metadata(path)
+        .map_err(|err| format!("failed to read config file {}: {err}", path.display()))?
+        .len();
+    if file_len > SERVER_MAX_CONFIG_FILE_BYTES {
+        return Err(format!(
+            "config file {} exceeds maximum size of {SERVER_MAX_CONFIG_FILE_BYTES} bytes",
+            path.display()
+        ));
+    }
+    let content = std::fs::read_to_string(path)
+        .map_err(|err| format!("failed to read config file {}: {err}", path.display()))?;
+
+    let mut entries: Vec<(String, String)> = Vec::new();
+    for (index, raw_line) in content.lines().enumerate() {
+        let line_no = index + 1;
+        let line = raw_line.trim();
+        if line.is_empty() || line.starts_with('#') {
+            continue;
+        }
+        let Some((key, value)) = line.split_once('=') else {
+            return Err(format!(
+                "invalid config line {line_no} in {}: expected KEY=VALUE",
+                path.display()
+            ));
+        };
+        let key = key.trim();
+        let value = value.trim();
+        if !CONFIG_FILE_KNOWN_KEYS.contains(&key) {
+            return Err(format!(
+                "unknown configuration key \"{key}\" at line {line_no} in {}",
+                path.display()
+            ));
+        }
+        if entries.iter().any(|(existing, _)| existing == key) {
+            return Err(format!(
+                "duplicate configuration key \"{key}\" at line {line_no} in {}",
+                path.display()
+            ));
+        }
+        entries.push((key.to_owned(), value.to_owned()));
+    }
+    Ok(entries)
+}
+
+/// Merge a `--config` file into the process environment.
+///
+/// Keys already present as real environment variables are left untouched, so
+/// the effective priority is: environment > file > built-in defaults. All
+/// downstream consumers (`aiondb_config::load_from_env` and the server-only
+/// `AIONDB_*` lookups) then see the merged view uniformly.
+///
+/// Must be called before the tokio runtime spawns worker threads:
+/// `std::env::set_var` must not race with concurrent environment reads.
+fn apply_config_file_environment(path: &Path) -> Result<(), String> {
+    for (key, value) in parse_config_file_entries(path)? {
+        if std::env::var_os(&key).is_none() {
+            std::env::set_var(&key, &value);
+        }
+    }
+    Ok(())
+}
+
+/// Uniform random index in `0..bound` (`1 <= bound <= 256`), using rejection
+/// sampling to avoid modulo bias.
+fn random_index(bound: usize) -> Result<usize, getrandom::Error> {
+    debug_assert!((1..=256).contains(&bound));
+    let limit = 256 - (256 % bound);
+    loop {
+        let mut byte = [0u8; 1];
+        getrandom::fill(&mut byte)?;
+        let value = usize::from(byte[0]);
+        if value < limit {
+            return Ok(value % bound);
+        }
+    }
+}
+
+/// Generate a strong random bootstrap password that satisfies the server
+/// password baseline (`SERVER_MIN_PASSWORD_LENGTH`, lowercase, uppercase,
+/// digit, and symbol -- see `apply_server_security_baseline`).
+fn generate_bootstrap_password() -> Result<String, getrandom::Error> {
+    const LOWER: &[u8] = b"abcdefghijklmnopqrstuvwxyz";
+    const UPPER: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZ";
+    const DIGITS: &[u8] = b"0123456789";
+    // No quotes or backslashes: the password is echoed in shell examples.
+    const SYMBOLS: &[u8] = b"!@#$%^&*-_+=:,.?";
+
+    let full: Vec<u8> = [LOWER, UPPER, DIGITS, SYMBOLS].concat();
+    let mut chars = Vec::with_capacity(INIT_BOOTSTRAP_PASSWORD_LENGTH);
+    // One character from each required class, then random fill.
+    for class in [LOWER, UPPER, DIGITS, SYMBOLS] {
+        chars.push(class[random_index(class.len())?]);
+    }
+    while chars.len() < INIT_BOOTSTRAP_PASSWORD_LENGTH {
+        chars.push(full[random_index(full.len())?]);
+    }
+    // Fisher-Yates shuffle so the guaranteed class characters do not always
+    // occupy the first four positions.
+    for i in (1..chars.len()).rev() {
+        let j = random_index(i + 1)?;
+        chars.swap(i, j);
+    }
+    Ok(String::from_utf8(chars).expect("password charset is ASCII"))
+}
+
+struct InitOutcome {
+    data_dir: PathBuf,
+    config_path: PathBuf,
+    bootstrap_user: String,
+    bootstrap_password: String,
+}
+
+// Manual impl: never expose the bootstrap password through debug formatting
+// (no debug secrets in logs).
+impl std::fmt::Debug for InitOutcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("InitOutcome")
+            .field("data_dir", &self.data_dir)
+            .field("config_path", &self.config_path)
+            .field("bootstrap_user", &self.bootstrap_user)
+            .field("bootstrap_password", &"<redacted>")
+            .finish()
+    }
+}
+
+fn render_init_config_file(data_dir: &Path, user: &str, password: &str) -> String {
+    let defaults = RuntimeConfig::default();
+    format!(
+        "\
+# AionDB server configuration, generated by `aiondb init`.
+# Format: KEY=VALUE, one entry per line; lines starting with '#' are comments.
+# Real AIONDB_* environment variables take precedence over this file
+# (priority: environment > file > built-in defaults).
+
+# Directory for WAL and other persistent storage state.
+# Relative paths are resolved against the server's working directory.
+AIONDB_STORAGE_DATA_DIR={data_dir}
+
+# PostgreSQL wire protocol listen address.
+AIONDB_PGWIRE_LISTEN_ADDR={listen_addr}
+
+# HTTP observability endpoint: /livez, /healthz, /readyz, /metrics, /info.
+AIONDB_OBSERVABILITY_BIND={observability_bind}
+AIONDB_OBSERVABILITY_PORT={observability_port}
+
+# Bootstrap superuser provisioned at startup (idempotent).
+# Rotate or remove these credentials once real roles exist.
+AIONDB_BOOTSTRAP_USER={user}
+AIONDB_BOOTSTRAP_PASSWORD={password}
+
+# Persistent storage requires a LUKS/dm-crypt encrypted filesystem.
+# Uncomment to accept UNENCRYPTED storage (development only):
+# AIONDB_ALLOW_UNENCRYPTED_STORAGE=true
+",
+        data_dir = data_dir.display(),
+        listen_addr = defaults.pgwire.listen_addr,
+        observability_bind = DEFAULT_OBSERVABILITY_BIND_ADDRESS,
+        observability_port = DEFAULT_OBSERVABILITY_PORT,
+    )
+}
+
+/// Create the data directory for `aiondb init`, refusing to reuse a
+/// directory that already contains files (mirrors `initdb` behavior).
+fn ensure_uninitialized_data_dir(data_dir: &Path) -> Result<(), String> {
+    if data_dir
+        .components()
+        .any(|component| matches!(component, std::path::Component::ParentDir))
+    {
+        // load_from_file/load_from_env reject '..' in AIONDB_STORAGE_DATA_DIR;
+        // fail here instead of writing a config file the server refuses.
+        return Err(format!(
+            "data directory {} must not contain '..' components",
+            data_dir.display()
+        ));
+    }
+    if data_dir.exists() {
+        let mut dir_entries = std::fs::read_dir(data_dir).map_err(|err| {
+            format!(
+                "failed to inspect data directory {}: {err}",
+                data_dir.display()
+            )
+        })?;
+        if dir_entries.next().is_some() {
+            return Err(format!(
+                "data directory {} already contains files; refusing to initialize over an existing instance",
+                data_dir.display()
+            ));
+        }
+    } else {
+        std::fs::create_dir_all(data_dir).map_err(|err| {
+            format!(
+                "failed to create data directory {}: {err}",
+                data_dir.display()
+            )
+        })?;
+    }
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt as _;
+        std::fs::set_permissions(data_dir, std::fs::Permissions::from_mode(0o700)).map_err(
+            |err| {
+                format!(
+                    "failed to restrict permissions on data directory {}: {err}",
+                    data_dir.display()
+                )
+            },
+        )?;
+    }
+    Ok(())
+}
+
+/// Write the generated config file with owner-only permissions (0600),
+/// refusing to overwrite an existing file.
+fn write_private_config_file(path: &Path, content: &str) -> Result<(), String> {
+    use std::io::Write as _;
+
+    let mut options = std::fs::OpenOptions::new();
+    options.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt as _;
+        options.mode(0o600);
+    }
+    let mut file = options.open(path).map_err(|err| {
+        if err.kind() == std::io::ErrorKind::AlreadyExists {
+            format!(
+                "config file {} already exists; refusing to overwrite",
+                path.display()
+            )
+        } else {
+            format!("failed to create config file {}: {err}", path.display())
+        }
+    })?;
+    file.write_all(content.as_bytes())
+        .and_then(|()| file.sync_all())
+        .map_err(|err| format!("failed to write config file {}: {err}", path.display()))
+}
+
+fn run_init_command(data_dir: PathBuf, output: Option<String>) -> Result<InitOutcome, String> {
+    let config_path = output.map_or_else(|| data_dir.join(INIT_CONFIG_FILE_NAME), PathBuf::from);
+    ensure_uninitialized_data_dir(&data_dir)?;
+    let bootstrap_password = generate_bootstrap_password()
+        .map_err(|err| format!("failed to generate bootstrap credentials: {err}"))?;
+    let content = render_init_config_file(&data_dir, INIT_BOOTSTRAP_USER, &bootstrap_password);
+    write_private_config_file(&config_path, &content)?;
+    Ok(InitOutcome {
+        data_dir,
+        config_path,
+        bootstrap_user: INIT_BOOTSTRAP_USER.to_owned(),
+        bootstrap_password,
+    })
+}
+
+fn print_init_outcome(outcome: &InitOutcome) {
+    println!("init=ok");
+    println!("data_dir={}", outcome.data_dir.display());
+    println!("config={}", outcome.config_path.display());
+    println!("bootstrap_user={}", outcome.bootstrap_user);
+    println!("bootstrap_password={}", outcome.bootstrap_password);
+    println!();
+    println!("WARNING: the bootstrap password is shown only once; store it now.");
+    println!(
+        "It is also written to {} (owner read/write only).",
+        outcome.config_path.display()
+    );
+    if !path_is_on_encrypted_device(&outcome.data_dir) {
+        println!();
+        println!(
+            "note: the data directory is not on a LUKS/dm-crypt encrypted filesystem; \
+             the server will refuse persistent storage unless \
+             AIONDB_ALLOW_UNENCRYPTED_STORAGE=true is set (see the generated config file)."
+        );
+    }
+    println!();
+    println!("Start the server with:");
+    println!("  aiondb serve --config {}", outcome.config_path.display());
 }
 
 fn print_doctor_report(report: &aiondb_storage_engine::StorageDoctorReport) {
@@ -2350,20 +2835,44 @@ fn build_server_engine(
 }
 
 fn main() {
-    runtime_bootstrap::block_on_server(async_main());
+    let cli = parse_cli_args();
+    // Merge --config into the process environment before the tokio runtime
+    // spawns worker threads: std::env::set_var must not race with concurrent
+    // environment reads, and every later env lookup then sees the merged
+    // view (priority: environment > file > defaults).
+    if let Some(config_path) = cli.config_file.as_deref() {
+        if let Err(err) = apply_config_file_environment(config_path) {
+            eprintln!("error: {err}");
+            std::process::exit(1);
+        }
+    }
+    runtime_bootstrap::block_on_server(async_main(cli));
 }
 
-async fn async_main() {
-    let cli = parse_cli_args();
-
+async fn async_main(cli: CliArgs) {
     let mut config = runtime_config();
     apply_cli_runtime_overrides(&cli, &mut config);
     if matches!(
         cli.command,
-        CliCommand::Doctor | CliCommand::Upgrade | CliCommand::Dump | CliCommand::Restore
+        CliCommand::Init
+            | CliCommand::Doctor
+            | CliCommand::Upgrade
+            | CliCommand::Dump
+            | CliCommand::Restore
     ) {
         let data_dir = resolve_data_dir(cli.data_dir.clone(), &config);
         match cli.command {
+            CliCommand::Init => match run_init_command(data_dir, cli.dump_output.clone()) {
+                Ok(outcome) => {
+                    print_init_outcome(&outcome);
+                    std::process::exit(0);
+                }
+                Err(error) => {
+                    eprintln!("init=refused");
+                    eprintln!("{error}");
+                    std::process::exit(2);
+                }
+            },
             CliCommand::Doctor => {
                 let report = aiondb_storage_engine::doctor_data_dir(&data_dir);
                 print_doctor_report(&report);
