@@ -1,15 +1,22 @@
-//! Greedy join reordering for chains of INNER joins.
+//! Join reordering for chains of INNER joins.
 //!
 //! When a query involves multiple INNER joins (e.g., `A JOIN B JOIN C`),
 //! the planner always produces a left-deep tree in FROM-clause order.
 //! This pass reorders the relations to minimize intermediate result
-//! sizes using a greedy heuristic: at each step, pick the relation
-//! that produces the smallest estimated join result with the current
-//! partial result.
+//! sizes.
 //!
-//! This mirrors PostgreSQL's `standard_join_search()` in `joinrels.c`,
-//! simplified to a greedy approach (PostgreSQL uses dynamic programming
-//! for ≤12 relations and GEQO for more).
+//! Up to [`MAX_RELATIONS_FOR_DP_REORDER`] relations, a bounded dynamic
+//! program (DPsize over left-deep orders) exhaustively searches the
+//! permutation space and picks the order with the smallest total
+//! estimated intermediate result size. Beyond that cap, a greedy
+//! heuristic is used instead: at each step, pick the relation that
+//! produces the smallest estimated join result with the current
+//! partial result. Both search strategies share the same cardinality
+//! and selectivity estimates.
+//!
+//! This mirrors PostgreSQL's `standard_join_search()` in `joinrels.c`
+//! (dynamic programming below `geqo_threshold`, GEQO above it), with
+//! the greedy heuristic standing in for GEQO.
 //!
 //! ### Correctness notes
 //!
@@ -171,7 +178,7 @@ pub(crate) fn try_reorder_joins(
         return Ok(original_plan);
     }
 
-    let new_order = greedy_order(&relations, &join_predicate_infos);
+    let new_order = choose_join_order(&relations, &join_predicate_infos);
 
     // Check if the order actually changed.
     let is_identity = new_order.iter().enumerate().all(|(i, &j)| i == j);
@@ -421,12 +428,16 @@ fn flatten_inner_join_chain(
 }
 
 // ------------------------------------------------------------------
-// Greedy ordering
+// Join ordering (bounded DP with greedy fallback)
 // ------------------------------------------------------------------
 
-/// Greedy join ordering heuristic: start with the smallest relation,
-/// then at each step add the relation that produces the smallest
-/// estimated join result.
+/// Upper bound on relations for the exhaustive DP join-order search.
+/// The DP explores O(2^n · n) states, so the cap keeps planning cheap.
+/// This mirrors PostgreSQL, which switches from dynamic programming to
+/// GEQO above `geqo_threshold` (default 12); beyond the cap we fall
+/// back to the greedy heuristic.
+const MAX_RELATIONS_FOR_DP_REORDER: usize = 10;
+
 #[derive(Debug, Clone)]
 struct PredicateRelInfo {
     relation_refs: Vec<usize>,
@@ -434,14 +445,50 @@ struct PredicateRelInfo {
     base_selectivity: f64,
 }
 
-fn greedy_order(relations: &[LogicalPlan], predicate_infos: &[PredicateRelInfo]) -> Vec<usize> {
-    let n = relations.len();
-    let estimates: Vec<f64> = relations.iter().map(|r| estimate_plan_rows(r)).collect();
-    let adjusted_estimates: Vec<f64> = estimates
+/// Pick a join order for `relations`: exhaustive DP up to
+/// [`MAX_RELATIONS_FOR_DP_REORDER`] relations, greedy beyond. Both
+/// strategies share [`join_step_rows`], so the DP order is used only
+/// when its total estimated intermediate size is strictly smaller
+/// than the greedy order's (ties keep the greedy order to minimize
+/// plan churn).
+fn choose_join_order(
+    relations: &[LogicalPlan],
+    predicate_infos: &[PredicateRelInfo],
+) -> Vec<usize> {
+    let adjusted_estimates = adjusted_relation_estimates(relations, predicate_infos);
+
+    // Avoid reordering when estimates are all equal (no statistics).
+    let all_equal = adjusted_estimates
+        .windows(2)
+        .all(|w| (w[0] - w[1]).abs() < f64::EPSILON);
+    if all_equal {
+        return (0..relations.len()).collect();
+    }
+
+    let greedy = greedy_order(&adjusted_estimates, predicate_infos);
+    let Some(dp) = dp_order(&adjusted_estimates, predicate_infos) else {
+        return greedy;
+    };
+    if order_total_cost(&dp, &adjusted_estimates, predicate_infos)
+        < order_total_cost(&greedy, &adjusted_estimates, predicate_infos)
+    {
+        dp
+    } else {
+        greedy
+    }
+}
+
+/// Per-relation row estimates with single-relation predicate
+/// selectivities applied.
+fn adjusted_relation_estimates(
+    relations: &[LogicalPlan],
+    predicate_infos: &[PredicateRelInfo],
+) -> Vec<f64> {
+    relations
         .iter()
         .enumerate()
-        .map(|(relation_idx, estimate)| {
-            let mut adjusted = *estimate;
+        .map(|(relation_idx, relation)| {
+            let mut adjusted = estimate_plan_rows(relation);
             for predicate in predicate_infos {
                 if predicate.relation_refs.as_slice() == [relation_idx] {
                     adjusted *= predicate.base_selectivity;
@@ -449,16 +496,79 @@ fn greedy_order(relations: &[LogicalPlan], predicate_infos: &[PredicateRelInfo])
             }
             adjusted.max(1.0)
         })
-        .collect();
+        .collect()
+}
 
-    // Avoid reordering when estimates are all equal (no statistics).
-    let all_equal = adjusted_estimates
-        .windows(2)
-        .all(|w| (w[0] - w[1]).abs() < f64::EPSILON);
-    if all_equal {
-        return (0..n).collect();
+/// Estimated rows produced by joining `candidate` onto an intermediate
+/// result of `current_rows` rows covering exactly the relations marked
+/// in `used`. This is the single shared cost step for both the greedy
+/// and the DP order search.
+fn join_step_rows(
+    current_rows: f64,
+    candidate: usize,
+    candidate_estimate: f64,
+    used: &[bool],
+    predicate_infos: &[PredicateRelInfo],
+) -> f64 {
+    let mut join_selectivity: f64 = 1.0;
+    for predicate in predicate_infos {
+        if !predicate.relation_refs.contains(&candidate) {
+            continue;
+        }
+        if !predicate
+            .relation_refs
+            .iter()
+            .all(|relation| *relation == candidate || used[*relation])
+        {
+            continue;
+        }
+        if predicate
+            .relation_refs
+            .iter()
+            .any(|relation| used[*relation])
+        {
+            join_selectivity *= predicate.join_selectivity;
+        }
     }
+    (current_rows * candidate_estimate * join_selectivity.max(1.0e-6)).max(1.0)
+}
 
+/// Total cost of a complete join order: the sum of the estimated
+/// intermediate result sizes after each join step (a `C_out` cost
+/// model). Base relation scans are identical across orders and are
+/// therefore not counted.
+fn order_total_cost(
+    order: &[usize],
+    adjusted_estimates: &[f64],
+    predicate_infos: &[PredicateRelInfo],
+) -> f64 {
+    let mut used = vec![false; adjusted_estimates.len()];
+    let mut steps = order.iter().copied();
+    let Some(first) = steps.next() else {
+        return 0.0;
+    };
+    used[first] = true;
+    let mut current_rows = adjusted_estimates[first];
+    let mut total = 0.0;
+    for next in steps {
+        current_rows = join_step_rows(
+            current_rows,
+            next,
+            adjusted_estimates[next],
+            &used,
+            predicate_infos,
+        );
+        total += current_rows;
+        used[next] = true;
+    }
+    total
+}
+
+/// Greedy join ordering heuristic: start with the smallest relation,
+/// then at each step add the relation that produces the smallest
+/// estimated join result.
+fn greedy_order(adjusted_estimates: &[f64], predicate_infos: &[PredicateRelInfo]) -> Vec<usize> {
+    let n = adjusted_estimates.len();
     let mut used = vec![false; n];
     let mut order = Vec::with_capacity(n);
 
@@ -466,13 +576,11 @@ fn greedy_order(relations: &[LogicalPlan], predicate_infos: &[PredicateRelInfo])
     let first = adjusted_estimates
         .iter()
         .enumerate()
-        .filter(|(i, _)| !used[*i])
         .min_by(|(_, a), (_, b)| a.partial_cmp(b).unwrap_or(std::cmp::Ordering::Equal))
         .map(|(i, _)| i)
         .unwrap_or(0);
     used[first] = true;
     order.push(first);
-    let mut used_relations = BTreeSet::from([first]);
     let mut current_rows = adjusted_estimates[first];
 
     // Greedily add the relation that minimizes the intermediate result.
@@ -484,27 +592,7 @@ fn greedy_order(relations: &[LogicalPlan], predicate_infos: &[PredicateRelInfo])
             if used[i] {
                 continue;
             }
-            let mut join_selectivity: f64 = 1.0;
-            for predicate in predicate_infos {
-                if !predicate.relation_refs.contains(&i) {
-                    continue;
-                }
-                if !predicate
-                    .relation_refs
-                    .iter()
-                    .all(|relation| *relation == i || used_relations.contains(relation))
-                {
-                    continue;
-                }
-                if predicate
-                    .relation_refs
-                    .iter()
-                    .any(|relation| used_relations.contains(relation))
-                {
-                    join_selectivity *= predicate.join_selectivity;
-                }
-            }
-            let join_result = (current_rows * est * join_selectivity.max(1.0e-6)).max(1.0);
+            let join_result = join_step_rows(current_rows, i, *est, &used, predicate_infos);
             if join_result < best_cost {
                 best_cost = join_result;
                 best_idx = Some(i);
@@ -514,12 +602,92 @@ fn greedy_order(relations: &[LogicalPlan], predicate_infos: &[PredicateRelInfo])
         let next = best_idx.unwrap_or(0);
         used[next] = true;
         order.push(next);
-        used_relations.insert(next);
         // Update the running estimate for the intermediate result.
         current_rows = best_cost.max(1.0);
     }
 
     order
+}
+
+/// Best DP state for one subset of relations (`DPsize` over left-deep
+/// join orders): the cheapest total cost seen for the subset, the
+/// estimated rows of that intermediate result, and the relation joined
+/// last (for order reconstruction).
+#[derive(Debug, Clone, Copy)]
+struct DpEntry {
+    total_cost: f64,
+    rows: f64,
+    last_relation: usize,
+}
+
+/// Exhaustive left-deep join-order search via dynamic programming over
+/// relation subsets. Returns `None` when the relation count is outside
+/// the DP bounds; the caller then keeps the greedy order. Uses exactly
+/// the same step estimate ([`join_step_rows`]) as the greedy search:
+/// the win comes from exploring the whole order space, not from a
+/// different cost model.
+fn dp_order(
+    adjusted_estimates: &[f64],
+    predicate_infos: &[PredicateRelInfo],
+) -> Option<Vec<usize>> {
+    let n = adjusted_estimates.len();
+    if !(2..=MAX_RELATIONS_FOR_DP_REORDER).contains(&n) {
+        return None;
+    }
+    let full_mask = (1usize << n) - 1;
+    let mut table: Vec<Option<DpEntry>> = vec![None; full_mask + 1];
+    for (relation, &estimate) in adjusted_estimates.iter().enumerate() {
+        table[1usize << relation] = Some(DpEntry {
+            total_cost: 0.0,
+            rows: estimate,
+            last_relation: relation,
+        });
+    }
+
+    let mut used = vec![false; n];
+    for mask in 1..full_mask {
+        let Some(entry) = table[mask] else {
+            continue;
+        };
+        for (relation, flag) in used.iter_mut().enumerate() {
+            *flag = mask & (1usize << relation) != 0;
+        }
+        for (candidate, &candidate_estimate) in adjusted_estimates.iter().enumerate() {
+            if mask & (1usize << candidate) != 0 {
+                continue;
+            }
+            let rows = join_step_rows(
+                entry.rows,
+                candidate,
+                candidate_estimate,
+                &used,
+                predicate_infos,
+            );
+            let total_cost = entry.total_cost + rows;
+            let next_mask = mask | (1usize << candidate);
+            let improves = table[next_mask].map_or(true, |best| total_cost < best.total_cost);
+            if improves {
+                table[next_mask] = Some(DpEntry {
+                    total_cost,
+                    rows,
+                    last_relation: candidate,
+                });
+            }
+        }
+    }
+
+    // Reconstruct the order by peeling the last relation off each mask.
+    let mut order = vec![0usize; n];
+    let mut mask = full_mask;
+    for slot in order.iter_mut().rev() {
+        let entry = table[mask]?;
+        *slot = entry.last_relation;
+        mask &= !(1usize << entry.last_relation);
+    }
+    if mask != 0 {
+        return None;
+    }
+    Some(order)
 }
 
 fn predicate_relation_info(
@@ -2216,5 +2384,360 @@ mod tests {
         };
 
         assert_eq!(estimate_plan_rows(&plan), 3.0);
+    }
+
+    // --------------------------------------------------------------
+    // DP join ordering
+    // --------------------------------------------------------------
+
+    fn join_pred(refs: &[usize], selectivity: f64) -> PredicateRelInfo {
+        PredicateRelInfo {
+            relation_refs: refs.to_vec(),
+            join_selectivity: selectivity,
+            base_selectivity: 1.0,
+        }
+    }
+
+    /// A relation whose row estimate is exactly `row_count`.
+    fn values_relation(row_count: usize) -> LogicalPlan {
+        LogicalPlan::ProjectValues {
+            output_fields: vec![aiondb_plan::ResultField {
+                name: "v".to_owned(),
+                data_type: aiondb_core::DataType::Int,
+                text_type_modifier: None,
+                nullable: false,
+            }],
+            rows: vec![Vec::new(); row_count],
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+        }
+    }
+
+    #[test]
+    fn dp_order_beats_greedy_smallest_first_trap() {
+        // Greedy always anchors on the smallest relation (A, 5 rows),
+        // but A's only join edge is a poor one (selectivity 0.5), which
+        // drags B in before the highly selective B-C and C-D edges can
+        // shrink the intermediate results. The DP search finds the
+        // strictly cheaper plan that joins B/C/D first and A last.
+        let estimates = [5.0, 100.0, 100.0, 100.0];
+        let predicates = vec![
+            join_pred(&[0, 1], 0.5),
+            join_pred(&[1, 2], 0.005),
+            join_pred(&[2, 3], 0.005),
+        ];
+
+        let greedy = greedy_order(&estimates, &predicates);
+        assert_eq!(greedy, vec![0, 1, 2, 3]);
+        assert_eq!(order_total_cost(&greedy, &estimates, &predicates), 437.5);
+
+        let dp = dp_order(&estimates, &predicates).expect("4 relations are within DP bounds");
+        assert_eq!(
+            *dp.last().expect("order covers all relations"),
+            0,
+            "the poorly connected small relation must be joined last, got {dp:?}"
+        );
+        assert_eq!(order_total_cost(&dp, &estimates, &predicates), 137.5);
+
+        // choose_join_order must pick the strictly cheaper DP order.
+        let relations: Vec<LogicalPlan> = [5, 100, 100, 100]
+            .iter()
+            .map(|&rows| values_relation(rows))
+            .collect();
+        assert_eq!(choose_join_order(&relations, &predicates), dp);
+    }
+
+    #[test]
+    fn choose_join_order_keeps_greedy_order_on_cost_ties() {
+        let estimates = [10.0, 100.0, 1000.0];
+        let predicates = vec![join_pred(&[0, 1], 0.005), join_pred(&[1, 2], 0.005)];
+
+        let greedy = greedy_order(&estimates, &predicates);
+        assert_eq!(greedy, vec![0, 1, 2]);
+
+        let dp = dp_order(&estimates, &predicates).expect("3 relations are within DP bounds");
+        assert_eq!(
+            order_total_cost(&dp, &estimates, &predicates),
+            order_total_cost(&greedy, &estimates, &predicates),
+        );
+
+        let relations: Vec<LogicalPlan> = [10, 100, 1000]
+            .iter()
+            .map(|&rows| values_relation(rows))
+            .collect();
+        assert_eq!(choose_join_order(&relations, &predicates), greedy);
+    }
+
+    #[test]
+    fn dp_order_respects_relation_cap_and_choose_falls_back_to_greedy() {
+        let n = MAX_RELATIONS_FOR_DP_REORDER + 1;
+        let estimates: Vec<f64> = (0..n).map(|i| 10.0 * usize_to_f64(i + 1)).collect();
+        let predicates: Vec<PredicateRelInfo> =
+            (0..n - 1).map(|i| join_pred(&[i, i + 1], 0.005)).collect();
+        assert!(
+            dp_order(&estimates, &predicates).is_none(),
+            "DP must refuse plans above MAX_RELATIONS_FOR_DP_REORDER"
+        );
+
+        let cap_estimates: Vec<f64> = (0..MAX_RELATIONS_FOR_DP_REORDER)
+            .map(|i| 10.0 * usize_to_f64(i + 1))
+            .collect();
+        let cap_predicates: Vec<PredicateRelInfo> = (0..MAX_RELATIONS_FOR_DP_REORDER - 1)
+            .map(|i| join_pred(&[i, i + 1], 0.005))
+            .collect();
+        assert!(
+            dp_order(&cap_estimates, &cap_predicates).is_some(),
+            "DP must run at exactly MAX_RELATIONS_FOR_DP_REORDER relations"
+        );
+
+        let relations: Vec<LogicalPlan> = (0..n).map(|i| values_relation(10 * (i + 1))).collect();
+        assert_eq!(
+            choose_join_order(&relations, &predicates),
+            greedy_order(&estimates, &predicates),
+            "above the DP cap the greedy order must be used unchanged"
+        );
+    }
+
+    // --------------------------------------------------------------
+    // End-to-end reorder through try_reorder_joins
+    // --------------------------------------------------------------
+
+    /// Catalog stub for plans whose relations all carry explicit
+    /// projections (width never needs a catalog lookup).
+    #[derive(Debug)]
+    struct EmptyCatalog;
+
+    impl CatalogReader for EmptyCatalog {
+        fn get_schema(
+            &self,
+            _txn: TxnId,
+            _name: &aiondb_catalog::QualifiedName,
+        ) -> DbResult<Option<aiondb_catalog::SchemaDescriptor>> {
+            Ok(None)
+        }
+
+        fn get_table(
+            &self,
+            _txn: TxnId,
+            _name: &aiondb_catalog::QualifiedName,
+        ) -> DbResult<Option<aiondb_catalog::TableDescriptor>> {
+            Ok(None)
+        }
+
+        fn get_table_by_id(
+            &self,
+            _txn: TxnId,
+            _table_id: aiondb_core::RelationId,
+        ) -> DbResult<Option<aiondb_catalog::TableDescriptor>> {
+            Ok(None)
+        }
+
+        fn list_tables(
+            &self,
+            _txn: TxnId,
+            _schema_id: aiondb_core::SchemaId,
+        ) -> DbResult<Vec<aiondb_catalog::TableDescriptor>> {
+            Ok(Vec::new())
+        }
+
+        fn list_indexes(
+            &self,
+            _txn: TxnId,
+            _table_id: aiondb_core::RelationId,
+        ) -> DbResult<Vec<aiondb_catalog::IndexDescriptor>> {
+            Ok(Vec::new())
+        }
+
+        fn get_index(
+            &self,
+            _txn: TxnId,
+            _index_id: aiondb_core::IndexId,
+        ) -> DbResult<Option<aiondb_catalog::IndexDescriptor>> {
+            Ok(None)
+        }
+
+        fn get_sequence(
+            &self,
+            _txn: TxnId,
+            _name: &aiondb_catalog::QualifiedName,
+        ) -> DbResult<Option<aiondb_catalog::SequenceDescriptor>> {
+            Ok(None)
+        }
+
+        fn get_statistics(
+            &self,
+            _txn: TxnId,
+            _table_id: aiondb_core::RelationId,
+        ) -> DbResult<Option<aiondb_catalog::TableStatistics>> {
+            Ok(None)
+        }
+
+        fn get_view(
+            &self,
+            _txn: TxnId,
+            _name: &aiondb_catalog::QualifiedName,
+        ) -> DbResult<Option<aiondb_catalog::ViewDescriptor>> {
+            Ok(None)
+        }
+
+        fn list_views(
+            &self,
+            _txn: TxnId,
+            _schema_id: aiondb_core::SchemaId,
+        ) -> DbResult<Vec<aiondb_catalog::ViewDescriptor>> {
+            Ok(Vec::new())
+        }
+    }
+
+    /// Two-column scan with explicit outputs so widths resolve without
+    /// a catalog.
+    fn two_column_scan(table_id: u64, col_a: &str, col_b: &str) -> LogicalPlan {
+        let projection = |name: &str, ordinal: usize| ProjectionExpr {
+            field: aiondb_plan::ResultField {
+                name: name.to_owned(),
+                data_type: aiondb_core::DataType::Int,
+                text_type_modifier: None,
+                nullable: false,
+            },
+            expr: TypedExpr::column_ref(name, ordinal, aiondb_core::DataType::Int, false),
+        };
+        LogicalPlan::ProjectTable {
+            table_id: aiondb_core::RelationId::new(table_id),
+            outputs: vec![projection(col_a, 0), projection(col_b, 1)],
+            filter: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            distinct: false,
+            distinct_on: Vec::new(),
+        }
+    }
+
+    /// In-order leaf tables of a join tree with their pushed-filter
+    /// state.
+    fn join_leaf_tables(plan: &LogicalPlan, out: &mut Vec<(aiondb_core::RelationId, bool)>) {
+        match plan {
+            LogicalPlan::NestedLoopJoin { left, right, .. } => {
+                join_leaf_tables(left, out);
+                join_leaf_tables(right, out);
+            }
+            LogicalPlan::ProjectTable {
+                table_id, filter, ..
+            } => out.push((*table_id, filter.is_some())),
+            other => panic!("expected a join tree over table scans, got {other:?}"),
+        }
+    }
+
+    #[test]
+    fn try_reorder_joins_moves_poorly_connected_small_relation_last() {
+        // FROM order: A(t1) JOIN B(t2) JOIN C(t3) JOIN D(t4) where
+        // - A carries a range filter (est. 300 rows), B/C/D est. 1000;
+        // - A-B is a broad value equality (join selectivity 1.0);
+        // - B-C and C-D are key equalities (join selectivity 0.005).
+        // Greedy anchors on A (smallest) and returns the FROM order
+        // unchanged; the DP search instead joins B/C/D first and the
+        // poorly connected A last, which is strictly cheaper.
+        let int_col = |name: &str, ordinal: usize| {
+            TypedExpr::column_ref(name, ordinal, aiondb_core::DataType::Int, false)
+        };
+        let join_ab = LogicalPlan::NestedLoopJoin {
+            left: Box::new(two_column_scan(1, "a_val", "a_key")),
+            right: Box::new(two_column_scan(2, "b_val", "b_id")),
+            join_type: JoinType::Inner,
+            condition: Some(TypedExpr::logical_and(
+                TypedExpr::binary_eq(int_col("a_val", 0), int_col("b_val", 2)),
+                TypedExpr::binary_gt(
+                    int_col("a_key", 1),
+                    TypedExpr::literal(
+                        aiondb_core::Value::Int(5),
+                        aiondb_core::DataType::Int,
+                        false,
+                    ),
+                ),
+            )),
+            outputs: Vec::new(),
+            filter: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            distinct: false,
+            distinct_on: Vec::new(),
+        };
+        let join_abc = LogicalPlan::NestedLoopJoin {
+            left: Box::new(join_ab),
+            right: Box::new(two_column_scan(3, "id", "c_id")),
+            join_type: JoinType::Inner,
+            condition: Some(TypedExpr::binary_eq(int_col("b_id", 3), int_col("id", 4))),
+            outputs: Vec::new(),
+            filter: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            distinct: false,
+            distinct_on: Vec::new(),
+        };
+        let plan = LogicalPlan::NestedLoopJoin {
+            left: Box::new(join_abc),
+            right: Box::new(two_column_scan(4, "id", "d_val")),
+            join_type: JoinType::Inner,
+            condition: Some(TypedExpr::binary_eq(int_col("c_id", 5), int_col("id", 6))),
+            outputs: vec![ProjectionExpr {
+                field: aiondb_plan::ResultField {
+                    name: "a_val".to_owned(),
+                    data_type: aiondb_core::DataType::Int,
+                    text_type_modifier: None,
+                    nullable: false,
+                },
+                expr: int_col("a_val", 0),
+            }],
+            filter: None,
+            order_by: Vec::new(),
+            limit: None,
+            offset: None,
+            distinct: false,
+            distinct_on: Vec::new(),
+        };
+
+        with_env_vars(
+            &[
+                ("AIONDB_DISABLE_JOIN_REORDER", None),
+                ("AIONDB_ENABLE_JOIN_REORDER", None),
+            ],
+            || {
+                let catalog: Arc<dyn CatalogReader> = Arc::new(EmptyCatalog);
+                let reordered = try_reorder_joins(plan.clone(), &catalog, TxnId::new(1))
+                    .expect("reorder must succeed");
+
+                let mut leaves = Vec::new();
+                join_leaf_tables(&reordered, &mut leaves);
+                assert_eq!(leaves.len(), 4, "all four relations must survive");
+                let (last_table, last_has_filter) = *leaves.last().expect("leaf list is non-empty");
+                assert_eq!(
+                    last_table,
+                    aiondb_core::RelationId::new(1),
+                    "the filtered small relation must be joined last, got {leaves:?}"
+                );
+                assert!(
+                    last_has_filter,
+                    "the single-relation predicate must stay pushed into t1's scan"
+                );
+                assert_ne!(
+                    leaves[0].0,
+                    aiondb_core::RelationId::new(1),
+                    "greedy alone would keep t1 first; DP must move it"
+                );
+
+                // Outputs must be remapped: t1 now occupies ordinals
+                // [6, 8), so `a_val` (old ordinal 0) becomes 6.
+                let LogicalPlan::NestedLoopJoin { outputs, .. } = &reordered else {
+                    panic!("expected a join at the root, got {reordered:?}");
+                };
+                match &outputs[0].expr.kind {
+                    TypedExprKind::ColumnRef { ordinal, .. } => assert_eq!(*ordinal, 6),
+                    other => panic!("expected remapped ColumnRef output, got {other:?}"),
+                }
+            },
+        );
     }
 }

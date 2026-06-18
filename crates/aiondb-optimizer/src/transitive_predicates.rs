@@ -137,7 +137,7 @@ pub(crate) fn enrich_with_transitive_predicates(
                 if col_ord == left_ord {
                     // Generate predicate for the right partner.
                     let inferred = substitute_ordinal(&comparison, col_ord, right_ord);
-                    if !filter_conjunct_refs.iter().any(|c| *c == &inferred)
+                    if !filter_conjunct_refs.contains(&&inferred)
                         && !new_predicates.contains(&inferred)
                     {
                         new_predicates.push(inferred);
@@ -145,7 +145,7 @@ pub(crate) fn enrich_with_transitive_predicates(
                 } else if col_ord == right_ord {
                     // Generate predicate for the left partner.
                     let inferred = substitute_ordinal(&comparison, col_ord, left_ord);
-                    if !filter_conjunct_refs.iter().any(|c| *c == &inferred)
+                    if !filter_conjunct_refs.contains(&&inferred)
                         && !new_predicates.contains(&inferred)
                     {
                         new_predicates.push(inferred);

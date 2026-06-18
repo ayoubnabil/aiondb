@@ -327,15 +327,13 @@ impl Optimizer {
                     table,
                     filter,
                 );
-                if index_appears_selective_for_small_bitmap_or(index, stats.as_ref())
-                    || path_cost.cheaper_than(seq_cost)
-                {
-                    if best
+                if (index_appears_selective_for_small_bitmap_or(index, stats.as_ref())
+                    || path_cost.cheaper_than(seq_cost))
+                    && best
                         .as_ref()
                         .map_or(true, |(_, best_cost)| path_cost.cheaper_than(*best_cost))
-                    {
-                        best = Some((path, path_cost));
-                    }
+                {
+                    best = Some((path, path_cost));
                 }
                 continue;
             }
@@ -490,17 +488,17 @@ impl Optimizer {
                     .copied()
                     .sum::<f64>()
                     .clamp(MIN_SELECTIVITY, 1.0);
-                if !index_appears_selective_for_small_bitmap_or(index, meta.stats.as_ref()) {
-                    if combined_selectivity >= MAX_COSTED_BITMAP_OR_SELECTIVITY {
-                        break;
-                    }
+                if !index_appears_selective_for_small_bitmap_or(index, meta.stats.as_ref())
+                    && combined_selectivity >= MAX_COSTED_BITMAP_OR_SELECTIVITY
+                {
+                    break;
                 }
                 let bitmap_cost =
                     PlanCost::bitmap_or(&child_costs, row_count, total_bytes, combined_selectivity);
-                if !index_appears_selective_for_small_bitmap_or(index, meta.stats.as_ref()) {
-                    if !bitmap_cost.cheaper_than(seq_cost) {
-                        break;
-                    }
+                if !index_appears_selective_for_small_bitmap_or(index, meta.stats.as_ref())
+                    && !bitmap_cost.cheaper_than(seq_cost)
+                {
+                    break;
                 }
                 let path = ScanAccessPath::BitmapOr { paths };
                 if best
@@ -712,9 +710,7 @@ impl Optimizer {
         table: &TableDescriptor,
         filter: &TypedExpr,
     ) -> Option<ScanAccessPath> {
-        let Some(index_id) = scan_access_path_index_id(&path) else {
-            return None;
-        };
+        let index_id = scan_access_path_index_id(&path)?;
         if meta
             .indexes
             .iter()

@@ -121,6 +121,9 @@ enum PredicateShape {
     Other,
 }
 
+// The shared `_count` postfix is intentional: `eq`/`range`/`other`
+// alone would read as predicate shapes, not tallies.
+#[allow(clippy::struct_field_names)]
 #[derive(Default)]
 struct PredicateShapeCounts {
     eq_count: usize,
@@ -648,6 +651,9 @@ fn estimate_join_rows(
 /// Argument layout of a `vector_top_k_*` family special function, used to
 /// drive the row estimator without baking ad-hoc index constants into each
 /// call site.
+// The shared `_idx` postfix is intentional: fields hold argument
+// positions, not the argument values themselves.
+#[allow(clippy::struct_field_names)]
 #[derive(Clone, Copy)]
 struct VectorTopKLayout {
     /// Index of the `k` literal argument.

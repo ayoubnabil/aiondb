@@ -1483,13 +1483,12 @@ pub(crate) fn push_into_child(child: LogicalPlan, predicate: TypedExpr) -> Logic
             distinct,
             distinct_on,
         } => {
-            if project_source_passthrough_ordinals(&outputs)
-                .filter(|_| limit.is_none())
-                .filter(|_| offset.is_none())
-                .filter(|_| !distinct)
-                .filter(|_| distinct_on.is_empty())
-                .filter(|_| can_push_into_child(&source))
-                .is_some()
+            if limit.is_none()
+                && offset.is_none()
+                && !distinct
+                && distinct_on.is_empty()
+                && can_push_into_child(&source)
+                && project_source_passthrough_ordinals(&outputs).is_some()
             {
                 let remapped_predicate = rewrite_project_source_refs(predicate, &outputs);
                 LogicalPlan::ProjectSource {
