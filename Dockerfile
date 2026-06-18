@@ -1,12 +1,32 @@
-# NOTE: pin the FROM tags by `@sha256:<digest>` for reproducible/supply-chain
-# protected builds. See packaging/ for a release-pinned variant.
-FROM rust:1.83-bookworm AS builder
+# Base images are pinned by multi-arch manifest-list digest for reproducible,
+# supply-chain protected builds. Refresh a digest with:
+#   docker buildx imagetools inspect rust:1.83-bookworm
+#   docker buildx imagetools inspect debian:bookworm-slim
+FROM rust:1.83-bookworm@sha256:a45bf1f5d9af0a23b26703b3500d70af1abff7f984a7abef5a104b42c02a292b AS planner
 
+RUN cargo install cargo-chef --version 0.1.71 --locked
 WORKDIR /src
+COPY . .
+RUN cargo chef prepare --recipe-path recipe.json
+
+FROM rust:1.83-bookworm@sha256:a45bf1f5d9af0a23b26703b3500d70af1abff7f984a7abef5a104b42c02a292b AS builder
+
+RUN cargo install cargo-chef --version 0.1.71 --locked
+WORKDIR /src
+# Build dependencies from the cargo-chef recipe first so they land in an image
+# layer that stays cached across source-only changes (recipe.json is
+# content-addressed: it only changes when manifests or Cargo.lock change).
+# rust-toolchain.toml and .cargo/config.toml must be present so the cook uses
+# the same toolchain and rustflags as the final build; otherwise the cooked
+# dependency artifacts are fingerprint-invalidated and rebuilt.
+COPY rust-toolchain.toml rust-toolchain.toml
+COPY .cargo .cargo
+COPY --from=planner /src/recipe.json recipe.json
+RUN cargo chef cook --release --recipe-path recipe.json
 COPY . .
 RUN cargo build --release -p aiondb-server --bin aiondb
 
-FROM debian:bookworm-slim
+FROM debian:bookworm-slim@sha256:7b140f374b289a7c2befc338f42ebe6441b7ea838a042bbd5acbfca6ec875818
 
 LABEL org.opencontainers.image.title="AionDB" \
       org.opencontainers.image.description="Local evaluation image for the AionDB database server" \

@@ -1,8 +1,103 @@
-# AionDB Local Package Install Notes
+# AionDB Install Notes
+
+## Install a Released Binary
+
+Install the latest released `aiondb` binary (linux x86_64, linux aarch64, or
+macos arm64) into `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | sh
+```
+
+The installer detects the OS and CPU architecture, downloads
+`aiondb-<version>-<os>-<arch>.tar.gz` from GitHub Releases, verifies the
+matching `.sha256` checksum, and copies the `aiondb` binary into the install
+directory. It never uses sudo and never writes outside the install directory
+and a temporary directory.
+
+Environment overrides:
+
+```bash
+# Install a specific release tag instead of the latest release.
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | AIONDB_VERSION=v0.5.0 sh
+
+# Install into a different directory (must be writable without sudo).
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | AIONDB_INSTALL_DIR="$HOME/bin" sh
+```
+
+To review the script before running it:
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh
+less install.sh
+sh install.sh v0.5.0
+```
+
+To verify a release archive manually instead:
+
+```bash
+curl -fsSLO https://github.com/ayoubnabil/aiondb/releases/download/v0.5.0/aiondb-0.5.0-linux-x86_64.tar.gz
+curl -fsSLO https://github.com/ayoubnabil/aiondb/releases/download/v0.5.0/aiondb-0.5.0-linux-x86_64.tar.gz.sha256
+sha256sum -c aiondb-0.5.0-linux-x86_64.tar.gz.sha256
+tar -xzf aiondb-0.5.0-linux-x86_64.tar.gz
+```
+
+First run after installing:
+
+```bash
+export AIONDB_BOOTSTRAP_USER=admin
+export AIONDB_BOOTSTRAP_PASSWORD='ReplaceWithLongUniquePassword42!'
+aiondb --ephemeral
+```
+
+## Docker Compose Without a Checkout
+
+`docker-compose.yml` is self-contained: it pulls prebuilt images from GHCR and
+has no build context, so it works without cloning the repository.
+
+```bash
+curl -fsSLO https://raw.githubusercontent.com/ayoubnabil/aiondb/main/docker-compose.yml
+AIONDB_BOOTSTRAP_USER=admin \
+AIONDB_BOOTSTRAP_PASSWORD='ReplaceWithLongUniquePassword42!' \
+AIONDB_STUDIO_DATABASE_URL='postgres://admin:ReplaceWithLongUniquePassword42!@aiondb:5432/default?sslmode=disable' \
+docker compose up -d
+```
+
+`AIONDB_STUDIO_DATABASE_URL` must be set even when the Studio service is not
+started: the compose file fails closed on all required variables at parse
+time, before profiles are applied.
+
+Connect from a terminal:
+
+```bash
+PGPASSWORD='ReplaceWithLongUniquePassword42!' \
+psql "host=127.0.0.1 port=5432 dbname=default user=admin sslmode=disable"
+```
+
+To include the AionDB Studio dashboard (`studio` profile), also provide the
+Studio DSN built from the same bootstrap credentials:
+
+```bash
+AIONDB_BOOTSTRAP_USER=admin \
+AIONDB_BOOTSTRAP_PASSWORD='ReplaceWithLongUniquePassword42!' \
+AIONDB_STUDIO_DATABASE_URL='postgres://admin:ReplaceWithLongUniquePassword42!@aiondb:5432/default?sslmode=disable' \
+docker compose --profile studio up -d
+```
+
+Studio is then available at `http://127.0.0.1:8082`.
+
+Set `AIONDB_IMAGE` and `AIONDB_STUDIO_IMAGE` to a release tag (for example
+`ghcr.io/ayoubnabil/aiondb:v0.5.0`) instead of the default `main` tag to pin a
+release. Stop with `docker compose down`; add `-v` to delete the data volume.
+
+If the image pull is denied, the GHCR package is not public (or you are
+rate-limited); authenticate with `docker login ghcr.io`.
+
+## Local Package Archive
 
 These notes apply to the local archive produced by `make package-local`.
 
-## Inspect the Artifact
+### Inspect the Artifact
 
 ```bash
 tar -tzf aiondb-local-<os>-<arch>.tar.gz
@@ -54,7 +149,7 @@ cd verify
 sha256sum -c ../aiondb-local-<os>-<arch>.files.sha256
 ```
 
-## Run Locally
+### Run Locally
 
 ```bash
 export AIONDB_BOOTSTRAP_USER=admin
