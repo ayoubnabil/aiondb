@@ -2252,24 +2252,20 @@ pub(super) fn replay_record(
                         rows.push((tuple_id, row));
                     }
                 }
-                if is_vector_index(descriptor, &table_desc)
-                    && descriptor.ivf_flat_options.is_some()
+                if is_vector_index(descriptor, &table_desc) && descriptor.ivf_flat_options.is_some()
                 {
-                    let index_data = super::IvfFlatIndex::from_rows_with_options(
-                        descriptor,
-                        &table_desc,
-                        rows,
-                    )?;
+                    let index_data =
+                        super::IvfFlatIndex::from_rows_with_options(descriptor, &table_desc, rows)?;
                     state.ivf_indexes.insert(descriptor.index_id, index_data);
                 } else if is_vector_index(descriptor, &table_desc) {
                     let index_data =
                         HnswIndex::from_rows_with_options(descriptor, &table_desc, rows)?;
                     state.hnsw_indexes.insert(descriptor.index_id, index_data);
                 } else if descriptor.gin {
-                    let index_data = GinIndex::from_rows(descriptor, &table_desc, rows)?;
+                    let index_data = GinIndex::from_rows(descriptor, &table_desc, &rows)?;
                     state.gin_indexes.insert(descriptor.index_id, index_data);
                 } else {
-                    let index_data = IndexData::from_rows(descriptor, &table_desc, rows)?;
+                    let index_data = IndexData::from_rows(descriptor, &table_desc, &rows)?;
                     state.indexes.insert(descriptor.index_id, index_data);
                 }
             }

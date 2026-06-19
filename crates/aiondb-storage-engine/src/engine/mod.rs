@@ -10,13 +10,13 @@ mod gin;
 mod heap;
 mod helpers;
 mod hnsw;
-mod ivf_flat;
 mod index_ops;
+mod ivf_flat;
 mod paged_snapshot;
 mod paged_tables;
+mod paged_wal_ops;
 mod recovery;
 pub mod row_lock;
-mod paged_wal_ops;
 mod savepoints;
 mod snapshot;
 mod txn;
@@ -2775,7 +2775,7 @@ impl InMemoryStorage {
             txn,
             index.descriptor.table_id,
             |_, tuple_id, row| {
-                rows.push((tuple_id, row.clone()));
+                rows.push((tuple_id, row));
                 Ok(())
             },
         )?;
@@ -2822,7 +2822,7 @@ impl InMemoryStorage {
             txn,
             index.descriptor.table_id,
             |_, tuple_id, row| {
-                rows.push((tuple_id, row.clone()));
+                rows.push((tuple_id, row));
                 Ok(())
             },
         )?;
@@ -3100,10 +3100,7 @@ impl InMemoryStorage {
 
     /// Return per-index metrics for an IVF-flat vector index, or `None`
     /// when no such index is registered.
-    pub fn ivf_flat_index_stats(
-        &self,
-        index_id: IndexId,
-    ) -> DbResult<Option<IvfFlatIndexStats>> {
+    pub fn ivf_flat_index_stats(&self, index_id: IndexId) -> DbResult<Option<IvfFlatIndexStats>> {
         let state = self.read_state()?;
         Ok(state
             .ivf_indexes
@@ -3114,20 +3111,12 @@ impl InMemoryStorage {
     /// Enumerate all registered IVF-flat vector indexes and return their
     /// `(IndexId, RelationId, IvfFlatIndexStats)` triples in `BTreeMap`
     /// order.
-    pub fn list_ivf_flat_indexes(
-        &self,
-    ) -> DbResult<Vec<(IndexId, RelationId, IvfFlatIndexStats)>> {
+    pub fn list_ivf_flat_indexes(&self) -> DbResult<Vec<(IndexId, RelationId, IvfFlatIndexStats)>> {
         let state = self.read_state()?;
         Ok(state
             .ivf_indexes
             .iter()
-            .map(|(index_id, index)| {
-                (
-                    *index_id,
-                    index.descriptor().table_id,
-                    index.index_stats(),
-                )
-            })
+            .map(|(index_id, index)| (*index_id, index.descriptor().table_id, index.index_stats()))
             .collect())
     }
 
@@ -3140,9 +3129,7 @@ impl InMemoryStorage {
         Ok(state
             .hnsw_indexes
             .iter()
-            .map(|(index_id, index)| {
-                (*index_id, index.descriptor.table_id, index.index_stats())
-            })
+            .map(|(index_id, index)| (*index_id, index.descriptor.table_id, index.index_stats()))
             .collect())
     }
 

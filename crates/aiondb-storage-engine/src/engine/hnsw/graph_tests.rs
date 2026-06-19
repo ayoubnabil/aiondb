@@ -1264,10 +1264,7 @@ fn compact_vector_pruning_uses_decoded_query_node() {
     // order (swap_remove on prune is order-disturbing). The graph
     // semantics only care about set membership, so compare as a sorted
     // set.
-    let mut kept: Vec<TupleId> = index.nodes[&TupleId::new(1)].neighbors[0]
-        .iter()
-        .copied()
-        .collect();
+    let mut kept: Vec<TupleId> = index.nodes[&TupleId::new(1)].neighbors[0].clone();
     kept.sort();
     assert_eq!(kept, vec![TupleId::new(3), TupleId::new(4)]);
 }
@@ -1650,5 +1647,46 @@ fn search_stats_report_oversample_factor_for_quantized_index() {
         stats.effective_ef_search >= 120,
         "PQ search should widen ef_search to at least k * oversample (got {})",
         stats.effective_ef_search,
+    );
+}
+
+#[test]
+// tracked: manual benchmark, intentionally skipped in CI (run with --ignored)
+// target: 2027-12-31
+#[ignore = "manual timing comparison; run with --ignored to print numbers"]
+fn bulk_build_timing_10k_vectors() {
+    let dims = 64usize;
+    let count = 10_000u64;
+    let table_desc = make_table_desc_with_dims(u32::try_from(dims).unwrap());
+    let index_desc = make_index_desc();
+    let rows = (0..count)
+        .map(|idx| {
+            (
+                TupleId::new(idx + 1),
+                make_row(
+                    i32::try_from(idx + 1).unwrap(),
+                    deterministic_vector(idx + 1, dims),
+                ),
+            )
+        })
+        .collect::<Vec<_>>();
+
+    let sequential_start = Instant::now();
+    let mut sequential = HnswIndex::from_descriptor(index_desc.clone());
+    for (tuple_id, row) in &rows {
+        sequential
+            .insert_tuple(&table_desc, *tuple_id, row)
+            .unwrap();
+    }
+    let sequential_elapsed = sequential_start.elapsed();
+
+    let bulk_start = Instant::now();
+    let mut bulk = HnswIndex::from_descriptor(index_desc);
+    bulk.bulk_insert_rows(&table_desc, rows).unwrap();
+    let bulk_elapsed = bulk_start.elapsed();
+
+    assert_eq!(bulk.nodes.len(), sequential.nodes.len());
+    println!(
+        "10k-vector HNSW build: bulk {bulk_elapsed:?}, sequential inserts {sequential_elapsed:?}"
     );
 }

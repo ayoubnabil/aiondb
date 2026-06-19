@@ -1782,6 +1782,11 @@ impl InMemoryStorage {
         Ok(())
     }
 
+    /// Visit every row visible to `txn` in `table_id`, handing each row to
+    /// the visitor by value. Rows are already materialized on the load path,
+    /// so passing ownership lets index builders keep them without an extra
+    /// clone; only pending overlay rows (borrowed from the transaction
+    /// overlay) are cloned.
     pub(super) fn visit_visible_rows_for_index_build<F>(
         &self,
         state: &StorageState,
@@ -1790,7 +1795,7 @@ impl InMemoryStorage {
         mut visit: F,
     ) -> DbResult<()>
     where
-        F: FnMut(&TableStorageDescriptor, TupleId, &Row) -> DbResult<()>,
+        F: FnMut(&TableStorageDescriptor, TupleId, Row) -> DbResult<()>,
     {
         let Some(table_view) = Self::table_view(state, txn, table_id) else {
             return Err(DbError::internal("table storage does not exist"));
@@ -1801,13 +1806,13 @@ impl InMemoryStorage {
             TableView::Created(table) => {
                 for (tuple_id, stored_row, _) in table.iter_latest_stored_rows() {
                     let row = state.overflow.load_row(stored_row)?;
-                    visit(&descriptor, tuple_id, &row)?;
+                    visit(&descriptor, tuple_id, row)?;
                 }
             }
             TableView::Base { table, overlay, .. } => {
                 for tuple_id in table.tuple_ids() {
                     if let Some(row) = self.current_row_for_write(state, txn, table_id, tuple_id)? {
-                        visit(&descriptor, tuple_id, &row)?;
+                        visit(&descriptor, tuple_id, row)?;
                     }
                 }
                 if let Some(overlay) = overlay {
@@ -1816,7 +1821,7 @@ impl InMemoryStorage {
                             continue;
                         }
                         if let PendingRowState::Present(row) = row_state {
-                            visit(&descriptor, *tuple_id, row)?;
+                            visit(&descriptor, *tuple_id, row.clone())?;
                         }
                     }
                 }
@@ -1866,9 +1871,8 @@ impl InMemoryStorage {
         };
 
         for (index_id, descriptor) in index_descriptors {
-            let rebuilt =
-                IndexData::from_rows(&descriptor, &table_descriptor, visible_rows.iter().cloned())?;
-            state.indexes.insert(index_id, rebuilt.clone());
+            let rebuilt = IndexData::from_rows(&descriptor, &table_descriptor, &visible_rows)?;
+            state.indexes.insert(index_id, rebuilt);
             self.build_disk_ordered_index_if_supported(state, index_id, &descriptor)?;
             self.build_disk_var_exact_index_if_supported(state, index_id, &descriptor)?;
         }
@@ -1985,8 +1989,7 @@ impl InMemoryStorage {
         };
 
         for (index_id, descriptor) in index_descriptors {
-            let rebuilt =
-                GinIndex::from_rows(&descriptor, &table_descriptor, visible_rows.iter().cloned())?;
+            let rebuilt = GinIndex::from_rows(&descriptor, &table_descriptor, &visible_rows)?;
             state.gin_indexes.insert(index_id, rebuilt);
         }
         Ok(())

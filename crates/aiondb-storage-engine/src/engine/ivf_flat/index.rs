@@ -195,10 +195,7 @@ impl IvfFlatIndex {
     /// capacity is allocated up-front so insertion stays branch-free
     /// even before any training has run.
     pub fn from_descriptor(descriptor: IndexStorageDescriptor) -> DbResult<Self> {
-        let options = descriptor
-            .ivf_flat_options
-            .clone()
-            .unwrap_or_default();
+        let options = descriptor.ivf_flat_options.clone().unwrap_or_default();
         validate_options(&options)?;
         let distance_fn = resolve_distance_fn(options.distance_metric);
         let nlist = u32_to_usize_saturating(options.nlist);
@@ -265,9 +262,7 @@ impl IvfFlatIndex {
                         ));
                     }
                     _ => {
-                        return Err(DbError::internal(
-                            "IVF-flat indexed column is not a vector",
-                        ));
+                        return Err(DbError::internal("IVF-flat indexed column is not a vector"));
                     }
                 };
                 Ok((tid, values))
@@ -296,10 +291,7 @@ impl IvfFlatIndex {
         }
         let list_id = self.nearest_centroid(&vector);
         let position = self.lists[list_id].len();
-        self.lists[list_id].push(ListEntry {
-            tuple_id,
-            vector,
-        });
+        self.lists[list_id].push(ListEntry { tuple_id, vector });
         self.tuple_index.insert(tuple_id, (list_id, position));
         Ok(())
     }
@@ -319,7 +311,8 @@ impl IvfFlatIndex {
         }
         list.swap_remove(position);
         if let Some(swapped) = list.get(position) {
-            self.tuple_index.insert(swapped.tuple_id, (list_id, position));
+            self.tuple_index
+                .insert(swapped.tuple_id, (list_id, position));
         }
     }
 
@@ -529,9 +522,7 @@ impl IvfFlatIndex {
             Value::Null => Err(DbError::internal(
                 "IVF-flat index does not support NULL vectors",
             )),
-            _ => Err(DbError::internal(
-                "IVF-flat indexed column is not a vector",
-            )),
+            _ => Err(DbError::internal("IVF-flat indexed column is not a vector")),
         }
     }
 
@@ -576,10 +567,7 @@ impl IvfFlatIndex {
         for (list_id, _, _) in &assigned {
             list_sizes[*list_id] += 1;
         }
-        self.lists = list_sizes
-            .into_iter()
-            .map(Vec::with_capacity)
-            .collect();
+        self.lists = list_sizes.into_iter().map(Vec::with_capacity).collect();
         self.tuple_index.clear();
         for (list_id, tid, vector) in assigned {
             let position = self.lists[list_id].len();
@@ -690,7 +678,7 @@ fn truncate_scored_to_k(scored: &mut Vec<(TupleId, f32)>, k: usize) {
     }
 }
 
-#[inline(always)]
+#[inline]
 fn score_list_top_k(
     list: &[ListEntry],
     query: &[f32],
@@ -770,10 +758,8 @@ where
         for cluster in 0..k {
             if counts[cluster] == 0 {
                 // Re-seat empty cluster on a deterministic sample.
-                let pick = (cluster
-                    .wrapping_mul((iter + 7).max(1))
-                    .wrapping_add(11))
-                    % samples.len();
+                let pick =
+                    (cluster.wrapping_mul((iter + 7).max(1)).wrapping_add(11)) % samples.len();
                 centroids[cluster].copy_from_slice(samples[pick]);
                 continue;
             }
@@ -879,10 +865,7 @@ mod tests {
                 (d, TupleId::new(idx as u64 + 1))
             })
             .collect();
-        scored.sort_by(|a, b| {
-            a.0.total_cmp(&b.0)
-                .then_with(|| a.1.cmp(&b.1))
-        });
+        scored.sort_by(|a, b| a.0.total_cmp(&b.0).then_with(|| a.1.cmp(&b.1)));
         scored.into_iter().take(k).map(|(_, id)| id).collect()
     }
 
@@ -898,15 +881,9 @@ mod tests {
         let rows: Vec<(TupleId, Row)> = dataset
             .iter()
             .enumerate()
-            .map(|(i, v)| {
-                (
-                    TupleId::new(i as u64 + 1),
-                    make_row(i as i32, v.clone()),
-                )
-            })
+            .map(|(i, v)| (TupleId::new(i as u64 + 1), make_row(i as i32, v.clone())))
             .collect();
-        let index =
-            IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
+        let index = IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
         let (results, stats) = index.search(&dataset[0], 1, None).expect("search");
         assert_eq!(results.first(), Some(&TupleId::new(1)));
         assert!(stats.lists_scanned <= 4);
@@ -926,15 +903,9 @@ mod tests {
         let rows: Vec<(TupleId, Row)> = dataset
             .iter()
             .enumerate()
-            .map(|(i, v)| {
-                (
-                    TupleId::new(i as u64 + 1),
-                    make_row(i as i32, v.clone()),
-                )
-            })
+            .map(|(i, v)| (TupleId::new(i as u64 + 1), make_row(i as i32, v.clone())))
             .collect();
-        let index =
-            IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
+        let index = IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
 
         let mut hits = 0usize;
         let queries = 40usize;
@@ -949,10 +920,7 @@ mod tests {
                 .count();
         }
         let recall = hits as f64 / (queries * k) as f64;
-        assert!(
-            recall >= 0.70,
-            "IVF-flat recall@{k} dropped to {recall:.3}"
-        );
+        assert!(recall >= 0.70, "IVF-flat recall@{k} dropped to {recall:.3}");
     }
 
     #[test]
@@ -966,15 +934,9 @@ mod tests {
         let rows: Vec<(TupleId, Row)> = dataset
             .iter()
             .enumerate()
-            .map(|(i, v)| {
-                (
-                    TupleId::new(i as u64 + 1),
-                    make_row(i as i32, v.clone()),
-                )
-            })
+            .map(|(i, v)| (TupleId::new(i as u64 + 1), make_row(i as i32, v.clone())))
             .collect();
-        let mut index =
-            IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
+        let mut index = IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
         let original_len = index.len();
         let extra = deterministic_vector(999, dims);
         index
@@ -993,11 +955,10 @@ mod tests {
         let rows: Vec<(TupleId, Row)> = (0..6)
             .map(|i| {
                 let v = deterministic_vector(i as u64 + 1, dims);
-                (TupleId::new(i as u64 + 1), make_row(i as i32, v))
+                (TupleId::new(i as u64 + 1), make_row(i, v))
             })
             .collect();
-        let mut index =
-            IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
+        let mut index = IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
         let target = TupleId::new(3);
         index.remove_tuple(target);
         assert!(!index.tuple_index.contains_key(&target));
@@ -1027,13 +988,14 @@ mod tests {
             .map(|i| {
                 (
                     TupleId::new(i as u64 + 1),
-                    make_row(i as i32, deterministic_vector(i as u64 + 1, dims)),
+                    make_row(i, deterministic_vector(i as u64 + 1, dims)),
                 )
             })
             .collect();
-        let index =
-            IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
-        let err = index.search(&[1.0, 0.0], 1, None).expect_err("dim mismatch");
+        let index = IvfFlatIndex::from_rows_with_options(&desc, &table, rows).expect("build");
+        let err = index
+            .search(&[1.0, 0.0], 1, None)
+            .expect_err("dim mismatch");
         assert!(err.to_string().contains("dimension"));
     }
 

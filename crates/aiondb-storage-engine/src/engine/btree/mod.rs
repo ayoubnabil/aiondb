@@ -1,5 +1,7 @@
 use std::cmp::Ordering;
 
+use rayon::prelude::*;
+
 use aiondb_core::{
     convert::usize_to_u64_saturating, ColumnId, DbError, DbResult, Row, SqlState, TupleId, Value,
 };
@@ -96,29 +98,46 @@ impl IndexData {
         }
     }
 
-    pub(crate) fn from_rows<I>(
+    /// Build an index from a slice of visible rows. Borrowing the rows lets
+    /// callers rebuild several indexes from the same materialized row set
+    /// without cloning it per index; key extraction and the entry sort run
+    /// across rayon threads.
+    pub(crate) fn from_rows(
         descriptor: &IndexStorageDescriptor,
         table_descriptor: &TableStorageDescriptor,
-        rows: I,
-    ) -> DbResult<Self>
-    where
-        I: IntoIterator<Item = (TupleId, Row)>,
-    {
-        let rows = rows.into_iter();
-        let (rows_lower_bound, _) = rows.size_hint();
+        rows: &[(TupleId, Row)],
+    ) -> DbResult<Self> {
         let key_ordinals = resolve_index_key_ordinals(table_descriptor, descriptor)?;
         let covering_column_ids = default_covering_column_ids(descriptor, Some(table_descriptor));
         let covering_ordinals = resolve_column_ordinals(table_descriptor, &covering_column_ids)?;
-        let mut keyed_rows = Vec::with_capacity(rows_lower_bound);
-        for (tuple_id, row) in rows {
-            keyed_rows.push((
-                build_index_key_with_ordinals(descriptor, &row, &key_ordinals)?,
-                tuple_id,
-                build_covering_row_with_ordinals(&row, &covering_ordinals)?,
-            ));
-        }
+        let keyed_rows = rows
+            .par_iter()
+            .map(|(tuple_id, row)| -> DbResult<(IndexKey, TupleId, Row)> {
+                Ok((
+                    build_index_key_with_ordinals(descriptor, row, &key_ordinals)?,
+                    *tuple_id,
+                    build_covering_row_with_ordinals(row, &covering_ordinals)?,
+                ))
+            })
+            .collect::<DbResult<Vec<_>>>()?;
 
-        keyed_rows.sort_unstable_by(
+        let entries = Self::entries_from_keyed_rows(descriptor, keyed_rows)?;
+
+        let mut index = Self::new_for_table(descriptor.clone(), table_descriptor);
+        index.covering_column_ids = covering_column_ids;
+        index.bulk_load_entries(entries);
+        Ok(index)
+    }
+
+    /// Sort keyed rows (parallel) and merge duplicate keys into leaf entries.
+    /// Duplicate keys across distinct tuples on a unique index produce a
+    /// unique-violation error; NULL-containing keys stay exempt unless
+    /// `nulls_not_distinct` is set.
+    fn entries_from_keyed_rows(
+        descriptor: &IndexStorageDescriptor,
+        mut keyed_rows: Vec<(IndexKey, TupleId, Row)>,
+    ) -> DbResult<Vec<LeafEntry>> {
+        keyed_rows.par_sort_unstable_by(
             |(left_key, left_tuple_id, _), (right_key, right_tuple_id, _)| {
                 left_key
                     .cmp(right_key)
@@ -155,11 +174,7 @@ impl IndexData {
                 covering_rows: vec![covering_row],
             });
         }
-
-        let mut index = Self::new_for_table(descriptor.clone(), table_descriptor);
-        index.covering_column_ids = covering_column_ids;
-        index.bulk_load_entries(entries);
-        Ok(index)
+        Ok(entries)
     }
 
     #[cfg(test)]
@@ -1713,6 +1728,80 @@ mod tests {
         assert!(built.estimated_bytes() > 0);
     }
 
+    /// Flatten leaf pages into `(key, tuple_ids, covering_rows)` triples so
+    /// index contents can be compared independently of page boundaries.
+    fn flattened_entries(index: &IndexData) -> Vec<(IndexKey, Vec<TupleId>, Vec<Row>)> {
+        index
+            .leaves
+            .iter()
+            .flat_map(|leaf| leaf.entries.iter())
+            .map(|entry| {
+                (
+                    entry.key.clone(),
+                    entry.tuple_ids.clone(),
+                    entry.covering_rows.clone(),
+                )
+            })
+            .collect()
+    }
+
+    fn scrambled_key_rows(count: u64, distinct_keys: u64) -> Vec<(TupleId, Row)> {
+        (0..count)
+            .map(|i| {
+                // Scrambled insertion order; `distinct_keys` bounds the key
+                // domain so small values force duplicate-key merging.
+                let key = i32::try_from((i * 7919) % distinct_keys).unwrap();
+                (TupleId::new(i + 1), Row::new(vec![Value::Int(key)]))
+            })
+            .collect()
+    }
+
+    #[test]
+    fn parallel_from_rows_matches_sequential_inserts() {
+        let table = table_descriptor();
+        let descriptor = index_descriptor();
+        let rows = scrambled_key_rows(500, 97);
+
+        let bulk = IndexData::from_rows(&descriptor, &table, &rows).unwrap();
+
+        let mut sequential = IndexData::new_for_table(descriptor.clone(), &table);
+        for (tuple_id, row) in &rows {
+            let key = build_index_key(&table, &descriptor, row).unwrap();
+            let covering_row = sequential.build_covering_row(&table, row).unwrap();
+            sequential.insert_prebuilt_entry_unchecked(key, *tuple_id, covering_row);
+        }
+
+        assert_eq!(flattened_entries(&bulk), flattened_entries(&sequential));
+    }
+
+    #[test]
+    // tracked: manual benchmark, intentionally skipped in CI (run with --ignored)
+    // target: 2027-12-31
+    #[ignore = "manual timing comparison; run with --ignored to print numbers"]
+    fn bulk_build_timing_50k_rows() {
+        let table = table_descriptor();
+        let descriptor = index_descriptor();
+        let rows = scrambled_key_rows(50_000, 1_000_003);
+
+        let bulk_start = std::time::Instant::now();
+        let bulk = IndexData::from_rows(&descriptor, &table, &rows).unwrap();
+        let bulk_elapsed = bulk_start.elapsed();
+
+        let sequential_start = std::time::Instant::now();
+        let mut sequential = IndexData::new_for_table(descriptor.clone(), &table);
+        for (tuple_id, row) in &rows {
+            let key = build_index_key(&table, &descriptor, row).unwrap();
+            let covering_row = sequential.build_covering_row(&table, row).unwrap();
+            sequential.insert_prebuilt_entry_unchecked(key, *tuple_id, covering_row);
+        }
+        let sequential_elapsed = sequential_start.elapsed();
+
+        assert_eq!(flattened_entries(&bulk), flattened_entries(&sequential));
+        println!(
+            "50k-row build: bulk from_rows {bulk_elapsed:?}, sequential inserts {sequential_elapsed:?}"
+        );
+    }
+
     #[test]
     fn insert_splits_leaf_pages_explicitly() {
         let table = table_descriptor();
@@ -1753,8 +1842,10 @@ mod tests {
     fn range_bounds_respect_inclusive_and_exclusive_edges() {
         let table = table_descriptor();
         let descriptor = index_descriptor();
-        let rows = (1..=5).map(|i| (TupleId::new(i as u64), Row::new(vec![Value::Int(i)])));
-        let index = IndexData::from_rows(&descriptor, &table, rows).unwrap();
+        let rows: Vec<_> = (1..=5)
+            .map(|i| (TupleId::new(i as u64), Row::new(vec![Value::Int(i)])))
+            .collect();
+        let index = IndexData::from_rows(&descriptor, &table, &rows).unwrap();
 
         let inclusive = index
             .candidate_tuple_ids(&KeyRange {
@@ -1858,7 +1949,7 @@ mod tests {
                 Row::new(vec![Value::Jsonb(serde_json::json!({"a": 2}))]),
             ),
         ];
-        let index = IndexData::from_rows(&descriptor, &table, rows).unwrap();
+        let index = IndexData::from_rows(&descriptor, &table, &rows).unwrap();
 
         let matches = index
             .candidate_tuple_ids(&KeyRange {

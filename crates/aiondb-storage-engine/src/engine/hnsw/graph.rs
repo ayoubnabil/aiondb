@@ -962,15 +962,28 @@ impl HnswIndex {
         I: IntoIterator<Item = (TupleId, Row)>,
     {
         let mut index = Self::from_descriptor(descriptor.clone());
-        let collected: Vec<(TupleId, Row)> = rows.into_iter().collect();
-        if collected.is_empty() {
-            return Ok(index);
+        index.bulk_insert_rows(table_descriptor, rows.into_iter().collect())?;
+        Ok(index)
+    }
+
+    /// Bulk-insert rows through the parallel chunked builder. Used by
+    /// CREATE INDEX so a fresh index is populated with the same two-phase
+    /// build as [`Self::from_rows_with_options`] instead of one
+    /// `insert_tuple` call per row. Callers must configure the element type
+    /// and GPU distance computer (when applicable) before invoking so
+    /// extraction and vector storage observe the final settings.
+    pub(crate) fn bulk_insert_rows(
+        &mut self,
+        table_descriptor: &TableStorageDescriptor,
+        rows: Vec<(TupleId, Row)>,
+    ) -> DbResult<()> {
+        if rows.is_empty() {
+            return Ok(());
         }
         // Cache the column ordinal so the parallel extraction phase does not
         // need a `&mut self` borrow.
-        let _ = index.resolve_column_ordinal(table_descriptor)?;
-        index.parallel_build(collected)?;
-        Ok(index)
+        let _ = self.resolve_column_ordinal(table_descriptor)?;
+        self.parallel_build(rows)
     }
 
     /// Eagerly train any data-dependent quantizer from extracted samples.
@@ -1140,11 +1153,9 @@ impl HnswIndex {
             None
         };
         let product = if matches!(self.quantization, StoredQuantizationKind::Product) {
-            if let Some(quantizer) = self.product_quantizer.as_ref() {
-                Some(quantizer.encode_validated(vector))
-            } else {
-                None
-            }
+            self.product_quantizer
+                .as_ref()
+                .map(|quantizer| quantizer.encode_validated(vector))
         } else {
             None
         };
@@ -2523,7 +2534,10 @@ impl HnswIndex {
     /// Build a probe whose query is one of the stored nodes. Used for
     /// intra-graph distance (e.g. neighbor pruning). Returns a probe that
     /// borrows from `node`, so the caller must keep `node` alive.
-    fn build_probe_for_stored_node<'a>(&'a self, node: &'a HnswNode) -> Option<DistanceContext<'a>> {
+    fn build_probe_for_stored_node<'a>(
+        &'a self,
+        node: &'a HnswNode,
+    ) -> Option<DistanceContext<'a>> {
         match self.quantization {
             StoredQuantizationKind::Binary => {
                 let quantizer = self.binary_quantizer.as_ref()?;
@@ -2550,15 +2564,15 @@ impl HnswIndex {
                     // own coordinates. We synthesize the query from the
                     // retained raw vector when present (the common SQ/PQ
                     // path), or from the decoded compact bytes otherwise.
-                    let raw: Option<Cow<'_, [f32]>> = if !node.vector.is_empty() {
-                        Some(Cow::Borrowed(node.vector.as_slice()))
-                    } else if let Some(compact) = &node.compact_vector {
-                        Some(Cow::Owned(aiondb_core::vector_storage::decode_vector(
-                            compact,
-                            self.element_type,
-                        )))
+                    let raw: Option<Cow<'_, [f32]>> = if node.vector.is_empty() {
+                        node.compact_vector.as_ref().map(|compact| {
+                            Cow::Owned(aiondb_core::vector_storage::decode_vector(
+                                compact,
+                                self.element_type,
+                            ))
+                        })
                     } else {
-                        None
+                        Some(Cow::Borrowed(node.vector.as_slice()))
                     };
                     if let Some(raw) = raw {
                         if let Ok(query_lut) = quantizer.compute_query_lut(raw.as_ref()) {

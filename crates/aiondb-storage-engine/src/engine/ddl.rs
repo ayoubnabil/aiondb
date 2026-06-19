@@ -299,15 +299,11 @@ impl StorageDDL for InMemoryStorage {
                 txn,
                 index.table_id,
                 |_table, tuple_id, row| {
-                    rows.push((tuple_id, row.clone()));
+                    rows.push((tuple_id, row));
                     Ok(())
                 },
             )?;
-            let ivf = super::IvfFlatIndex::from_rows_with_options(
-                index,
-                &table_descriptor,
-                rows,
-            )?;
+            let ivf = super::IvfFlatIndex::from_rows_with_options(index, &table_descriptor, rows)?;
             let durable_lsn = self.log_wal_autocommit(&[wal_record])?;
             state.ivf_indexes.insert(index.index_id, ivf);
             self.refresh_paged_state_after_commit(
@@ -335,12 +331,19 @@ impl StorageDDL for InMemoryStorage {
             if let Some(ref gpu) = state.gpu_distance_computer {
                 hnsw.set_batch_distance_computer(std::sync::Arc::clone(gpu));
             }
+            // Collect visible rows once and run the parallel chunked build
+            // instead of one sequential graph insert per row.
+            let mut rows: Vec<(TupleId, aiondb_core::Row)> = Vec::new();
             self.visit_visible_rows_for_index_build(
                 &state,
                 txn,
                 index.table_id,
-                |table, tuple_id, row| hnsw.insert_tuple(table, tuple_id, row),
+                |_table, tuple_id, row| {
+                    rows.push((tuple_id, row));
+                    Ok(())
+                },
             )?;
+            hnsw.bulk_insert_rows(&table_descriptor, rows)?;
 
             if Self::is_autocommit_txn(txn) {
                 let durable_lsn = self.log_wal_autocommit(&[wal_record])?;
@@ -365,7 +368,7 @@ impl StorageDDL for InMemoryStorage {
                 &state,
                 txn,
                 index.table_id,
-                |table, tuple_id, row| gin_idx.insert_tuple(table, tuple_id, row),
+                |table, tuple_id, row| gin_idx.insert_tuple(table, tuple_id, &row),
             )?;
 
             if Self::is_autocommit_txn(txn) {
@@ -388,22 +391,21 @@ impl StorageDDL for InMemoryStorage {
             // Build the current ordered index implementation. This is a
             // memory-resident leaf-page structure; only its descriptor and
             // table mutations are durable, so recovery rebuilds it from rows.
-            let mut index_data = IndexData::new_for_table(index.clone(), &table_descriptor);
+            // Collect visible rows once, then bulk-build (parallel key
+            // extraction + sort + direct leaf fill) instead of one leaf
+            // search/insert per row.
+            let mut rows: Vec<(TupleId, aiondb_core::Row)> = Vec::new();
             self.visit_visible_rows_for_index_build(
                 &state,
                 txn,
                 index.table_id,
-                |table, tuple_id, row| {
-                    let key = super::btree::build_index_key_for_descriptor(
-                        &index_data.descriptor,
-                        table,
-                        row,
-                    )?;
-                    let covering_row = index_data.build_covering_row(table, row)?;
-                    index_data.insert_prebuilt_entry_unchecked(key, tuple_id, covering_row);
+                |_table, tuple_id, row| {
+                    rows.push((tuple_id, row));
                     Ok(())
                 },
             )?;
+            let index_data = IndexData::from_rows(index, &table_descriptor, &rows)?;
+            drop(rows);
 
             if Self::is_autocommit_txn(txn) {
                 let durable_lsn = self.log_wal_autocommit(&[wal_record])?;
@@ -725,21 +727,13 @@ impl InMemoryStorage {
             .hnsw_indexes
             .retain(|_, index| index.descriptor.table_id != table_id);
         for (index_id, descriptor) in btree_descriptors {
-            let rebuilt = IndexData::from_rows(
-                &descriptor,
-                &target_descriptor,
-                visible_rows.iter().cloned(),
-            )?;
+            let rebuilt = IndexData::from_rows(&descriptor, &target_descriptor, &visible_rows)?;
             state.indexes.insert(index_id, rebuilt);
             self.build_disk_ordered_index_if_supported(state, index_id, &descriptor)?;
             self.build_disk_var_exact_index_if_supported(state, index_id, &descriptor)?;
         }
         for (index_id, descriptor) in gin_descriptors {
-            let rebuilt = GinIndex::from_rows(
-                &descriptor,
-                &target_descriptor,
-                visible_rows.iter().cloned(),
-            )?;
+            let rebuilt = GinIndex::from_rows(&descriptor, &target_descriptor, &visible_rows)?;
             state.gin_indexes.insert(index_id, rebuilt);
         }
         for (index_id, descriptor) in hnsw_descriptors {

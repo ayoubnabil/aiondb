@@ -54,18 +54,16 @@ impl GinIndex {
         }
     }
 
-    /// Build a GIN index from existing rows.
-    pub(crate) fn from_rows<I>(
+    /// Build a GIN index from existing rows. Borrows the rows so callers can
+    /// rebuild several indexes from one materialized row set without cloning.
+    pub(crate) fn from_rows(
         descriptor: &IndexStorageDescriptor,
         table_descriptor: &TableStorageDescriptor,
-        rows: I,
-    ) -> DbResult<Self>
-    where
-        I: IntoIterator<Item = (TupleId, Row)>,
-    {
+        rows: &[(TupleId, Row)],
+    ) -> DbResult<Self> {
         let mut index = Self::new(descriptor.clone());
         for (tuple_id, row) in rows {
-            index.insert_tuple(table_descriptor, tuple_id, &row)?;
+            index.insert_tuple(table_descriptor, *tuple_id, row)?;
         }
         Ok(index)
     }
@@ -706,7 +704,7 @@ mod tests {
             ),
         ];
 
-        let index = GinIndex::from_rows(&index_desc, &table_desc, rows).unwrap();
+        let index = GinIndex::from_rows(&index_desc, &table_desc, &rows).unwrap();
         let results = index.containment_search(&serde_json::json!({"color": "red"}));
         assert_eq!(results.len(), 2);
         assert!(results.contains(&TupleId::new(1)));

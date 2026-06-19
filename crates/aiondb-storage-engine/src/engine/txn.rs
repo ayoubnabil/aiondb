@@ -873,21 +873,13 @@ fn rewrite_committed_table_for_altered_descriptor(
         .hnsw_indexes
         .retain(|_, index| index.descriptor.table_id != table_id);
     for (index_id, descriptor) in btree_descriptors {
-        let rebuilt = super::IndexData::from_rows(
-            &descriptor,
-            &target_descriptor,
-            visible_rows.iter().cloned(),
-        )?;
+        let rebuilt = super::IndexData::from_rows(&descriptor, &target_descriptor, &visible_rows)?;
         state.indexes.insert(index_id, rebuilt);
         storage.build_disk_ordered_index_if_supported(state, index_id, &descriptor)?;
         storage.build_disk_var_exact_index_if_supported(state, index_id, &descriptor)?;
     }
     for (index_id, descriptor) in gin_descriptors {
-        let rebuilt = super::GinIndex::from_rows(
-            &descriptor,
-            &target_descriptor,
-            visible_rows.iter().cloned(),
-        )?;
+        let rebuilt = super::GinIndex::from_rows(&descriptor, &target_descriptor, &visible_rows)?;
         state.gin_indexes.insert(index_id, rebuilt);
     }
     for (index_id, descriptor) in hnsw_descriptors {
