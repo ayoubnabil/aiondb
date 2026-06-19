@@ -2,7 +2,7 @@
 
 AionDB Studio is the AionDB dashboard fork based on `pgweb`.
 
-The old Rust `aiondb-dashboard` is now legacy. This directory is the product UI:
+The old Rust `aiondb-dashboard` crate has been removed. This directory is the product UI:
 it talks to AionDB through PostgreSQL wire protocol and keeps the mature pgweb
 features instead of rebuilding a database dashboard from scratch.
 

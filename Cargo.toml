@@ -40,7 +40,6 @@ members = [
     "crates/aiondb-buffer-pool",
     "crates/aiondb-embedded",
     "crates/aiondb-server",
-    "crates/aiondb-dashboard",
     "testing/aiondb-test-kit",
     "testing/aiondb-sqllogictest",
     "testing/aiondb-integrity",

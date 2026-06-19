@@ -642,7 +642,6 @@ fn check_sql_string_match(root: &Path) -> CheckResult {
         "crates/aiondb-tx/src",
         "crates/aiondb-pgwire/src",
         "crates/aiondb-embedded/src",
-        "crates/aiondb-dashboard/src",
     ];
     for prefix in forbidden {
         let files = rust_files_under(root, prefix);
@@ -692,7 +691,6 @@ fn check_sqlstate(root: &Path) -> CheckResult {
         "crates/aiondb-engine/src",
         "crates/aiondb-pgwire/src",
         "crates/aiondb-embedded/src",
-        "crates/aiondb-dashboard/src",
     ];
     for d in scan_dirs {
         let files = rust_files_under(root, d);

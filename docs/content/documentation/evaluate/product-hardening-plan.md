@@ -15,7 +15,7 @@ This plan converts broad evaluation concerns into repository-level work. It is i
 | PostgreSQL-facing access | pgwire server, `psql` smoke path, compatibility docs |
 | Storage compatibility | `aiondb.storage`, `aiondb doctor`, `aiondb upgrade` |
 | Logical recovery | `aiondb dump`, `aiondb restore`, backup docs |
-| Local dashboard | `aiondb-dashboard`, product info API |
+| Local dashboard | AionDB Studio (`integrations/aiondb-studio`, `docker compose --profile studio up`), product info API |
 | pgAdmin integration | `integrations/pgadmin/` and `make dashboard-pgadmin` |
 | Container packaging | root `Dockerfile` and `docker-compose.yml` |
 | Linux service template | `packaging/systemd/aiondb.service` |

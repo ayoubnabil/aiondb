@@ -5,7 +5,7 @@ order: 50
 
 # aiondb-engine
 
-Top-level orchestration crate. Wires the parser, planner, optimizer, executor, eval, catalog, storage, security, and transaction subsystems behind a single `Engine` value. Facade crates (`aiondb-embedded`, `aiondb-pgwire`, `aiondb-dashboard`) hold an `Arc<Engine>` and call into it via narrow traits exposed from `engine::api`.
+Top-level orchestration crate. Wires the parser, planner, optimizer, executor, eval, catalog, storage, security, and transaction subsystems behind a single `Engine` value. Facade crates (`aiondb-embedded`, `aiondb-pgwire`) hold an `Arc<Engine>` and call into it via narrow traits exposed from `engine::api`.
 
 ## cargo
 

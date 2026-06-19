@@ -43,7 +43,7 @@ For every driver or ORM, record:
 
 ## Native Extension Surfaces
 
-AionDB-specific graph and vector features stay visible. They must not block basic PostgreSQL tooling. The dashboard and docs carry snippets, graph previews, and capability metadata while generic SQL clients keep working through pgwire.
+AionDB-specific graph and vector features stay visible. They must not block basic PostgreSQL tooling. AionDB Studio (`integrations/aiondb-studio`) and the docs carry snippets, graph previews, and capability metadata while generic SQL clients keep working through pgwire.
 
 ## Neo4j Ecosystem Target
 
