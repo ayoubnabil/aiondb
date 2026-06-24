@@ -360,6 +360,30 @@ pub(in crate::executor) fn retain_graph_binding_variables(
     binding.entries.retain(|(name, _)| keep.contains(name));
 }
 
+/// Compact a matched node's compat `row` down to its id marker while keeping
+/// the full `raw_row` payload. Downstream consumers (`build_flat_row`,
+/// `b.name` property resolution, path literal rendering) rely on `raw_row`
+/// staying aligned with `column_names`, exactly like
+/// [`compact_graph_binding_node_payloads`].
+pub(in crate::executor) fn compact_row_node_bound_value(
+    table_id: RelationId,
+    id_value: Value,
+    tuple_id: aiondb_core::TupleId,
+    labels: SharedStrings,
+    column_names: SharedStrings,
+    raw_row: SharedRow,
+) -> BoundValue {
+    BoundValue::Node {
+        table_id,
+        row: Arc::new(Row::new(vec![id_value.clone()])),
+        raw_row,
+        id_value,
+        tuple_id,
+        labels,
+        column_names,
+    }
+}
+
 pub(in crate::executor) fn compact_node_bound_value(
     table_id: RelationId,
     id_value: Value,

@@ -710,9 +710,14 @@ fn normalized_projection_outputs_for_exposed_child(
     plan: &PhysicalPlan,
     remap: Option<JoinSwapOrdinalRemap>,
     segment_offset: usize,
+    min_width: usize,
 ) -> Vec<ProjectionExpr> {
     let current_fields = exposed_plan_fields(plan);
-    let current_width = exposed_plan_width(plan, remap);
+    // Bare scans (e.g. `SeqScan`) expose no output fields, so the purely
+    // structural width can under-count; the caller passes the width it
+    // already derived (including the logical-plan fallback) so no child
+    // columns are dropped from the identity projection.
+    let current_width = exposed_plan_width(plan, remap).max(min_width);
     match remap {
         Some(remap) => (0..current_width)
             .map(|original_ordinal| {
@@ -750,15 +755,19 @@ fn normalized_projection_outputs_for_exposed_child(
 fn identity_projection_outputs_for_join_children(
     left: &PhysicalPlan,
     left_remap: Option<JoinSwapOrdinalRemap>,
+    left_width: usize,
     right: &PhysicalPlan,
     right_remap: Option<JoinSwapOrdinalRemap>,
+    right_width: usize,
 ) -> Vec<ProjectionExpr> {
-    let left_current_width = exposed_plan_width(left, left_remap);
-    let mut outputs = normalized_projection_outputs_for_exposed_child(left, left_remap, 0);
+    let left_current_width = exposed_plan_width(left, left_remap).max(left_width);
+    let mut outputs =
+        normalized_projection_outputs_for_exposed_child(left, left_remap, 0, left_width);
     outputs.extend(normalized_projection_outputs_for_exposed_child(
         right,
         right_remap,
         left_current_width,
+        right_width,
     ));
     outputs
 }
@@ -1714,8 +1723,10 @@ impl Optimizer {
                             identity_projection_outputs_for_join_children(
                                 &optimized_left.plan,
                                 optimized_left.exposed_join_swap_remap,
+                                left_width,
                                 &optimized_right.plan,
                                 optimized_right.exposed_join_swap_remap,
+                                right_width,
                             )
                         } else {
                             remap_projection_exprs_for_child_join_swaps(

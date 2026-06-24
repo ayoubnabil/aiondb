@@ -274,7 +274,7 @@ pub fn estimate_plan_rows(plan: &PhysicalPlan) -> f64 {
             let base = apply_group_reduction(filtered_source, group_by);
             let having_filtered = apply_filter_selectivity(base, having);
             let deduped = apply_distinct_reduction(having_filtered, *distinct, distinct_on);
-            let offset_rows = apply_offset(deduped, offset);
+            let offset_rows = apply_offset_clamped(deduped, offset);
             apply_limit(offset_rows, limit)
         }
         PhysicalPlan::Aggregate {
@@ -292,7 +292,7 @@ pub fn estimate_plan_rows(plan: &PhysicalPlan) -> f64 {
             let base = apply_group_reduction(filtered_source, group_by);
             let having_filtered = apply_filter_selectivity(base, having);
             let deduped = apply_distinct_reduction(having_filtered, *distinct, distinct_on);
-            let offset_rows = apply_offset(deduped, offset);
+            let offset_rows = apply_offset_clamped(deduped, offset);
             apply_limit(offset_rows, limit)
         }
         PhysicalPlan::HybridFunctionScan {
@@ -1090,6 +1090,17 @@ pub(super) fn apply_offset(base: f64, offset: &Option<TypedExpr>) -> f64 {
         },
         None => base,
     }
+}
+
+/// Apply an OFFSET to a *heuristic* row estimate, flooring the result at one
+/// row like PostgreSQL's `clamp_row_est`. Group counts are derived from a
+/// fixed reduction factor, so an OFFSET can never *prove* exhaustion the way
+/// it can for exact-cardinality sources (`ProjectOnce`, `ProjectValues`);
+/// without the floor, EXPLAIN would surface `rows=0` for plans that return
+/// rows.
+fn apply_offset_clamped(base: f64, offset: &Option<TypedExpr>) -> f64 {
+    let floor = if base > 0.0 { 1.0 } else { 0.0 };
+    apply_offset(base, offset).max(floor)
 }
 
 /// Cap an estimated row count when a LIMIT clause is present.

@@ -571,13 +571,20 @@ impl Engine {
         let storage_autocommit_candidate = insert_values_storage_autocommit_candidate(statement);
         let mut include_catalog_participant = false;
         let mut include_storage_participant = false;
-        let storage_autocommit_fast_path = storage_autocommit_candidate;
+        let mut storage_autocommit_fast_path = storage_autocommit_candidate;
         if uses_implicit_txn {
             let active_txn =
                 self.with_session(session, |record| Ok(record.active_txn.is_some()))?;
             if active_txn {
                 include_catalog_participant = true;
                 include_storage_participant = true;
+                // A transaction is already active (explicit BEGIN, a
+                // multi-statement implicit transaction, or a statement like
+                // RESTORE replaying a script inside one). The autocommit
+                // fast path would write outside that transaction: it could
+                // not see tables the transaction created and would not roll
+                // back with it.
+                storage_autocommit_fast_path = false;
             } else if storage_autocommit_candidate {
                 include_catalog_participant =
                     !super::statement_policy::statement_can_skip_catalog_txn_participant(statement);
@@ -2266,7 +2273,7 @@ impl Engine {
             }
         }
 
-        let result = if let Some(result) = self.try_execute_distributed_sharded_insert_values(
+        if let Some(result) = self.try_execute_distributed_sharded_insert_values(
             physical_plan,
             context,
             prepared_context.active_database,
@@ -2363,8 +2370,7 @@ impl Engine {
                         })
                 }
             }
-        };
-        result
+        }
     }
 
     fn try_execute_distributed_sharded_insert_values(

@@ -229,10 +229,10 @@ impl Executor {
             // Filters have passed: consume the row's values so we move
             // the endpoint ids into the result array instead of cloning.
             let mut values = record.row.values;
-            let source_id_v = if !values.is_empty() {
-                std::mem::replace(&mut values[0], Value::Null)
-            } else {
+            let source_id_v = if values.is_empty() {
                 Value::Null
+            } else {
+                std::mem::replace(&mut values[0], Value::Null)
             };
             let target_id_v = if values.len() > 1 {
                 std::mem::replace(&mut values[1], Value::Null)
@@ -414,19 +414,23 @@ impl Executor {
             // After the equality filter, consume the row's values so we
             // move the endpoint ids into the array instead of cloning.
             let mut values = record.row.values;
-            let source_id_v = if !values.is_empty() {
-                std::mem::replace(&mut values[0], Value::Null)
-            } else {
+            let source_id_v = if values.is_empty() {
                 Value::Null
+            } else {
+                std::mem::replace(&mut values[0], Value::Null)
             };
             let target_id_v = if values.len() > 1 {
                 std::mem::replace(&mut values[1], Value::Null)
             } else {
                 Value::Null
             };
+            // The returned node is `phys_tgt`, the physical edge target for
+            // both `Outgoing` `(a)-[..]->(b)` and `Incoming` `(b)<-[..]-(a)`
+            // orientations; only `Both` binds it to either endpoint.
             let endpoint_ids: [Value; 2] = match rel.direction {
-                CypherRelDirection::Outgoing => [target_id_v, Value::Null],
-                CypherRelDirection::Incoming => [source_id_v, Value::Null],
+                CypherRelDirection::Outgoing | CypherRelDirection::Incoming => {
+                    [target_id_v, Value::Null]
+                }
                 CypherRelDirection::Both => [source_id_v, target_id_v],
             };
             if Self::append_fast_unanchored_endpoint_rows(
@@ -490,10 +494,10 @@ impl Executor {
         let second_rel = &second.relationships[0];
         let (first_src, first_tgt, second_src, second_tgt, first_tgt_var, second_tgt_var) =
             match (first_rel.direction, second_rel.direction) {
-                (CypherRelDirection::Outgoing, CypherRelDirection::Outgoing)
-                | (CypherRelDirection::Outgoing, CypherRelDirection::Incoming)
-                | (CypherRelDirection::Incoming, CypherRelDirection::Outgoing)
-                | (CypherRelDirection::Incoming, CypherRelDirection::Incoming) => {
+                (
+                    CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
+                    CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
+                ) => {
                     let (first_src, first_tgt) = match first_rel.direction {
                         CypherRelDirection::Outgoing => (&first.nodes[0], &first.nodes[1]),
                         CypherRelDirection::Incoming => (&first.nodes[1], &first.nodes[0]),
@@ -810,10 +814,10 @@ impl Executor {
         // same edge so the same scan/group/cartesian plan applies.
         let (first_src, first_tgt, second_src, second_tgt, first_tgt_var, second_tgt_var) =
             match (first_rel.direction, second_rel.direction) {
-                (CypherRelDirection::Outgoing, CypherRelDirection::Outgoing)
-                | (CypherRelDirection::Outgoing, CypherRelDirection::Incoming)
-                | (CypherRelDirection::Incoming, CypherRelDirection::Outgoing)
-                | (CypherRelDirection::Incoming, CypherRelDirection::Incoming) => {
+                (
+                    CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
+                    CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
+                ) => {
                     let (first_src, first_tgt) = match first_rel.direction {
                         CypherRelDirection::Outgoing => (&first.nodes[0], &first.nodes[1]),
                         CypherRelDirection::Incoming => (&first.nodes[1], &first.nodes[0]),

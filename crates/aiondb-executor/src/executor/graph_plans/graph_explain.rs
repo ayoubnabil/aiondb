@@ -1954,17 +1954,38 @@ fn explain_is_single_hop_star_pattern(
         && pattern.nodes.first() == Some(anchor)
 }
 
-fn clause_runtime_strategy(clause: &CypherMatchClause) -> &'static str {
+/// A degenerate star member: the pattern is exactly the anchor node and
+/// nothing else, so the shared-anchor-star runtime absorbs it as a no-op
+/// branch (matching the anchor already applies all of its constraints).
+fn explain_is_anchor_only_star_pattern(
+    pattern: &CypherPattern,
+    anchor: &CypherNodePattern,
+) -> bool {
+    pattern.path_function.is_none()
+        && pattern.path_variable.is_none()
+        && pattern.nodes.len() == 1
+        && pattern.relationships.is_empty()
+        && pattern.nodes.first() == Some(anchor)
+}
+
+fn clause_is_shared_anchor_star(clause: &CypherMatchClause) -> bool {
     let Some(anchor) = clause.patterns.first().and_then(|pattern| pattern.nodes.first()) else {
-        return "pattern_by_pattern";
+        return false;
     };
-    if !clause.optional
+    !clause.optional
         && clause.patterns.len() >= 2
         && clause
             .patterns
             .iter()
-            .all(|pattern| explain_is_single_hop_star_pattern(pattern, anchor))
-    {
+            .any(|pattern| explain_is_single_hop_star_pattern(pattern, anchor))
+        && clause.patterns.iter().all(|pattern| {
+            explain_is_single_hop_star_pattern(pattern, anchor)
+                || explain_is_anchor_only_star_pattern(pattern, anchor)
+        })
+}
+
+fn clause_runtime_strategy(clause: &CypherMatchClause) -> &'static str {
+    if clause_is_shared_anchor_star(clause) {
         "shared_anchor_star"
     } else {
         "pattern_by_pattern"
@@ -1972,16 +1993,15 @@ fn clause_runtime_strategy(clause: &CypherMatchClause) -> &'static str {
 }
 
 fn clause_runtime_strategy_reason(clause: &CypherMatchClause) -> &'static str {
-    let Some(anchor) = clause.patterns.first().and_then(|pattern| pattern.nodes.first()) else {
-        return "empty_clause";
-    };
-    if !clause.optional
-        && clause.patterns.len() >= 2
-        && clause
-            .patterns
-            .iter()
-            .all(|pattern| explain_is_single_hop_star_pattern(pattern, anchor))
+    if clause
+        .patterns
+        .first()
+        .and_then(|pattern| pattern.nodes.first())
+        .is_none()
     {
+        return "empty_clause";
+    }
+    if clause_is_shared_anchor_star(clause) {
         return "all_patterns_single_hop_same_anchor";
     }
     if clause.optional {

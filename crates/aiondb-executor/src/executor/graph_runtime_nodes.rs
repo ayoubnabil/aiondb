@@ -7,7 +7,7 @@ use aiondb_plan::{TypedExpr, TypedExprKind};
 
 use super::{ExecutionContext, Executor};
 use crate::executor::graph_plans::{
-    compact_node_bound_value, format_cypher_bound_node_literal, format_cypher_node_literal,
+    compact_row_node_bound_value, format_cypher_bound_node_literal, format_cypher_node_literal,
     format_cypher_property_value, push_graph_binding, BindingRow, BoundValue,
     GraphMatchRuntimeCache, SharedStrings,
 };
@@ -561,12 +561,13 @@ impl Executor {
                         .unwrap_or(Value::Null);
 
                     let bound_value = if binding.get("__edge_next_node_id__").is_some() {
-                        compact_node_bound_value(
+                        compact_row_node_bound_value(
                             table_id,
-                            id_value.clone(),
+                            id_value,
                             record.tuple_id,
                             Arc::clone(&label_names),
                             Arc::clone(&shared_union_cols),
+                            Arc::new(normalised_row),
                         )
                     } else {
                         BoundValue::Node {
@@ -689,12 +690,13 @@ impl Executor {
                     }
 
                     let bound_value = if edge_next_node_id.is_some() {
-                        compact_node_bound_value(
+                        compact_row_node_bound_value(
                             table_id,
                             id_value.clone(),
                             *tuple_id,
                             Arc::clone(&labels),
                             Arc::clone(&column_names),
+                            Arc::clone(raw_row),
                         )
                     } else {
                         BoundValue::Node {
@@ -777,12 +779,13 @@ impl Executor {
                 }
 
                 let bound_value = if edge_next_node_id.is_some() {
-                    compact_node_bound_value(
+                    compact_row_node_bound_value(
                         table_id,
-                        id_value.clone(),
+                        id_value,
                         record.tuple_id,
                         Arc::clone(&labels),
                         Arc::clone(&column_names),
+                        raw_row,
                     )
                 } else {
                     BoundValue::Node {

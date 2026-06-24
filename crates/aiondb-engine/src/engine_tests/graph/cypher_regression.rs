@@ -304,10 +304,14 @@ fn shortest_path_multi_segment_shape_is_rejected_explicitly() {
             &session,
             "MATCH shortestPath((a:Person {id: 1})-[:KNOWS*..2]->(:Person)-[:KNOWS*..2]->(b:Person {id: 5})) RETURN 1",
         )
-        .expect_err("multi-segment shortestPath should fail explicitly");
+        .expect_err("multi-variable-length shortestPath should fail explicitly");
     assert_eq!(err.sqlstate(), SqlState::FeatureNotSupported);
+    // Multi-segment shortestPath with at most one variable-length segment is
+    // supported since e12e5b4 (see limitations.md); shapes with several
+    // variable-length segments must still fail with an explicit 0A000.
     assert!(
-        format!("{err}").contains("allShortestPaths multi-segment patterns are not supported yet"),
+        format!("{err}")
+            .contains("at most one variable-length relationship in multi-segment patterns"),
         "{err}"
     );
 }
@@ -336,10 +340,14 @@ fn all_shortest_paths_multi_segment_shape_is_rejected_explicitly() {
             &session,
             "MATCH allShortestPaths((a:Person {id: 1})-[:KNOWS*..2]->(:Person)-[:KNOWS*..2]->(b:Person {id: 5})) RETURN 1",
         )
-        .expect_err("multi-segment allShortestPaths should fail explicitly");
+        .expect_err("multi-variable-length allShortestPaths should fail explicitly");
     assert_eq!(err.sqlstate(), SqlState::FeatureNotSupported);
+    // Multi-segment allShortestPaths with at most one variable-length segment
+    // is supported since 537b5c6 (see limitations.md); shapes with several
+    // variable-length segments must still fail with an explicit 0A000.
     assert!(
-        format!("{err}").contains("allShortestPaths multi-segment patterns are not supported yet"),
+        format!("{err}")
+            .contains("at most one variable-length relationship in multi-segment patterns"),
         "{err}"
     );
 }
@@ -774,6 +782,8 @@ fn aggregate_count_relationships_per_node() {
 // ===================================================================
 
 #[test]
+// tracked: https://github.com/ayoubnabil/aiondb/issues (Cypher WITH aggregation context)
+// target: 2026-12-31
 #[ignore = "KNOWN LIMITATION: aggregation inside WITH errors with \
             'aggregate expression requires an aggregate execution context'"]
 fn with_filters_aggregated_result() {
@@ -843,6 +853,8 @@ fn unwind_drives_node_lookup() {
 // ===================================================================
 
 #[test]
+// tracked: https://github.com/ayoubnabil/aiondb/issues (OPTIONAL MATCH outer binding)
+// target: 2026-12-31
 #[ignore = "KNOWN BUG: OPTIONAL MATCH with no match nulls the already-bound \
             outer variable (p.name) instead of preserving it"]
 fn optional_match_yields_null_for_missing_pattern() {
@@ -932,6 +944,8 @@ fn case_expression_buckets_values() {
 // ===================================================================
 
 #[test]
+// tracked: https://github.com/ayoubnabil/aiondb/issues (coalesce in Cypher RETURN)
+// target: 2026-12-31
 #[ignore = "KNOWN BUG: coalesce() in a Cypher RETURN yields zero rows"]
 fn scalar_coalesce_picks_first_non_null() {
     let (engine, session) = social();

@@ -448,6 +448,17 @@ fn is_single_hop_star_pattern(pattern: &CypherPattern, anchor: &CypherNodePatter
         && pattern.nodes.first() == Some(anchor)
 }
 
+/// A degenerate star member: the pattern is exactly the anchor node and
+/// nothing else. Matching the anchor already applies every constraint the
+/// pattern carries, so the star runtime can absorb it as a no-op branch.
+fn is_anchor_only_star_pattern(pattern: &CypherPattern, anchor: &CypherNodePattern) -> bool {
+    pattern.path_function.is_none()
+        && pattern.path_variable.is_none()
+        && pattern.nodes.len() == 1
+        && pattern.relationships.is_empty()
+        && pattern.nodes.first() == Some(anchor)
+}
+
 fn merge_graph_bindings(left: &BindingRow, right: &BindingRow) -> BindingRow {
     let mut merged = left.clone();
     for (name, value) in right.iter() {
@@ -1196,11 +1207,18 @@ impl Executor {
         let Some(anchor) = patterns.first().and_then(|pattern| pattern.nodes.first()) else {
             return Ok(None);
         };
-        if patterns.len() < 2
-            || !patterns
+        let all_single_hop = patterns
+            .iter()
+            .all(|pattern| is_single_hop_star_pattern(pattern, anchor));
+        let star_eligible = all_single_hop
+            || (patterns
                 .iter()
-                .all(|pattern| is_single_hop_star_pattern(pattern, anchor))
-        {
+                .any(|pattern| is_single_hop_star_pattern(pattern, anchor))
+                && patterns.iter().all(|pattern| {
+                    is_single_hop_star_pattern(pattern, anchor)
+                        || is_anchor_only_star_pattern(pattern, anchor)
+                }));
+        if patterns.len() < 2 || !star_eligible {
             return Ok(None);
         }
 
@@ -1218,7 +1236,10 @@ impl Executor {
 
         let mut output = Vec::new();
         for anchor_binding in anchor_bindings {
-            if patterns.len() == 2 {
+            // The two-branch distinct fast paths below assume both patterns
+            // are real single-hop branches; anchor-only members go through the
+            // general star loop instead.
+            if patterns.len() == 2 && all_single_hop {
                 if let Some(GraphBindingReduction::GlobalDistinctExpr(expr)) = binding_reduction {
                     if let Some(target_variable) = direct_graph_distinct_binding_variable(expr) {
                         let target_branch_idx = patterns.iter().position(|pattern| {
@@ -2196,7 +2217,16 @@ impl Executor {
                         &current_bindings,
                         &mut pending_filter_conjuncts,
                     );
-                    if pattern_idx + 1 < patterns.len() && pattern.path_variable.is_none() {
+                    // Between-pattern pruning is only sound when the caller
+                    // could determine the full set of output variables. A
+                    // `None` here means "indeterminate" (mutation clauses,
+                    // bare-variable returns like `id(a)`), so every matched
+                    // variable must survive — dropping one would make a later
+                    // CREATE silently auto-create a fresh node for it.
+                    if pattern_idx + 1 < patterns.len()
+                        && pattern.path_variable.is_none()
+                        && required_output_variables.is_some()
+                    {
                         let keep = keep_variables_between_patterns(
                             &base_variables,
                             &patterns[(pattern_idx + 1)..],

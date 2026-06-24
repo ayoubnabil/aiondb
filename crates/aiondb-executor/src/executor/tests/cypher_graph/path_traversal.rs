@@ -1102,8 +1102,13 @@ fn cypher_named_shortest_path_renders_full_multi_segment_path() {
     insert_knows(&executor, knows_id, 2, 4, 30);
     insert_knows(&executor, knows_id, 3, 4, 40);
 
-    let plan =
-        shortest_path_named_multi_segment_plan(person_id, knows_id, 1, 4, CypherPathFunction::ShortestPath);
+    let plan = shortest_path_named_multi_segment_plan(
+        person_id,
+        knows_id,
+        1,
+        4,
+        CypherPathFunction::ShortestPath,
+    );
     let result = executor
         .execute(&plan, &default_context())
         .expect("execute named multi-segment shortestPath");
@@ -1111,7 +1116,12 @@ fn cypher_named_shortest_path_renders_full_multi_segment_path() {
     match result {
         ExecutionResult::Query { rows, columns } => {
             assert_eq!(columns.len(), 1);
-            assert_eq!(rows.len(), 2);
+            // Two tied 2-hop routes exist (1->2->4 and 1->3->4) but
+            // `shortestPath` returns a single shortest path per input row —
+            // only `allShortestPaths` (see the sibling test below) returns
+            // every tied variant, matching Neo4j/openCypher semantics and
+            // docs/content/documentation/query/graph-reference.md.
+            assert_eq!(rows.len(), 1);
             for row in &rows {
                 let Value::Text(path) = &row.values[0] else {
                     panic!("expected path text, got {:?}", row.values[0]);
@@ -1141,8 +1151,13 @@ fn cypher_named_all_shortest_paths_renders_full_multi_segment_path() {
     insert_knows(&executor, knows_id, 2, 4, 30);
     insert_knows(&executor, knows_id, 3, 4, 40);
 
-    let plan =
-        shortest_path_named_multi_segment_plan(person_id, knows_id, 1, 4, CypherPathFunction::AllShortestPaths);
+    let plan = shortest_path_named_multi_segment_plan(
+        person_id,
+        knows_id,
+        1,
+        4,
+        CypherPathFunction::AllShortestPaths,
+    );
     let result = executor
         .execute(&plan, &default_context())
         .expect("execute named multi-segment allShortestPaths");
