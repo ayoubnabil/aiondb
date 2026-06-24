@@ -451,7 +451,7 @@ fn assert_failure_message(
     assert!(remaining.is_empty());
 }
 
-fn decode_list_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_list_len(input: &mut &[u8]) -> Result<usize, io::Error> {
     let Some((&marker, rest)) = input.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -462,17 +462,17 @@ fn decode_list_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
     match marker {
         0x90..=0x9F => Ok((marker & 0x0F) as usize),
         0xD4 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD5 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xD6 => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }
@@ -3409,7 +3409,7 @@ async fn bolt_run_accepts_db_ping_compat_call() {
         .expect("read run response");
     assert_eq!(run_response[1], BOLT_SUCCESS_SIGNATURE);
 
-    let mut pull = vec![0xB2, BOLT_PULL_SIGNATURE];
+    let mut pull = vec![0xB1, BOLT_PULL_SIGNATURE];
     encode_map_header_into(&mut pull, 2);
     encode_string_into(&mut pull, "n");
     encode_i64_into(&mut pull, -1);
@@ -3461,9 +3461,9 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
             "CREATE TABLE people (id INT, name TEXT); \
                  CREATE TABLE companies (id INT, sector TEXT); \
                  CREATE TABLE works_at (source_id INT, target_id INT, since_year INT); \
-                 CREATE NODE LABEL Person ON people; \
-                 CREATE NODE LABEL Company ON companies; \
-                 CREATE EDGE LABEL WORKS_AT ON works_at SOURCE Person TARGET Company",
+                 CREATE NODE LABEL \"Person\" ON people; \
+                 CREATE NODE LABEL \"Company\" ON companies; \
+                 CREATE EDGE LABEL \"WORKS_AT\" ON works_at SOURCE \"Person\" TARGET \"Company\"",
         )
         .expect("prepare graph metadata");
     let server = tokio::spawn(async move {
@@ -3505,6 +3505,7 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
         client: &mut tokio::net::TcpStream,
         statement: &str,
         field: &str,
+        expected_bookmark: &str,
     ) -> Vec<String> {
         let mut run = vec![0xB3, BOLT_RUN_SIGNATURE];
         encode_string_into(&mut run, statement);
@@ -3539,7 +3540,7 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
                     &[
                         ("type", "r"),
                         ("db", BOLT_DEFAULT_DATABASE),
-                        ("bookmark", "aiondb:bookmark:1"),
+                        ("bookmark", expected_bookmark),
                     ],
                     false,
                     BoltStatusKind::Success,
@@ -3554,6 +3555,7 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
         &mut client,
         "CALL db.labels() YIELD label RETURN label",
         "label",
+        "aiondb:bookmark:1",
     )
     .await;
     assert_eq!(labels, vec!["Company".to_owned(), "Person".to_owned()]);
@@ -3562,6 +3564,7 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
         &mut client,
         "CALL db.relationshipTypes() YIELD relationshipType RETURN relationshipType",
         "relationshipType",
+        "aiondb:bookmark:2",
     )
     .await;
     assert_eq!(relationship_types, vec!["WORKS_AT".to_owned()]);
@@ -3570,6 +3573,7 @@ async fn bolt_run_returns_graph_metadata_compat_calls() {
         &mut client,
         "CALL db.propertyKeys() YIELD propertyKey RETURN propertyKey",
         "propertyKey",
+        "aiondb:bookmark:3",
     )
     .await;
     assert_eq!(
@@ -3658,7 +3662,7 @@ async fn bolt_run_rejects_auth_metadata() {
 }
 
 #[tokio::test]
-async fn bolt_run_rejects_write_access_mode() {
+async fn bolt_run_rejects_unknown_access_mode() {
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0")
         .await
         .expect("bind");
@@ -3671,7 +3675,7 @@ async fn bolt_run_rejects_write_access_mode() {
         let (stream, _) = listener.accept().await.expect("accept");
         handle_bolt_connection(stream, engine)
             .await
-            .expect("bolt run reject write mode");
+            .expect("bolt run reject unknown mode");
     });
 
     let mut client = tokio::net::TcpStream::connect(addr).await.expect("connect");
@@ -3707,7 +3711,7 @@ async fn bolt_run_rejects_write_access_mode() {
     encode_map_header_into(&mut run, 0);
     encode_map_header_into(&mut run, 1);
     encode_string_into(&mut run, "mode");
-    encode_string_into(&mut run, "w");
+    encode_string_into(&mut run, "x");
     write_chunked_message(&mut client, &run)
         .await
         .expect("write run");
@@ -3717,8 +3721,8 @@ async fn bolt_run_rejects_write_access_mode() {
     assert_eq!(
         response,
         encode_failure_message(
-            BOLT_FORBIDDEN_FAILURE_CODE,
-            "Bolt compatibility is read-only and does not support write access mode",
+            BOLT_REQUEST_FAILURE_CODE,
+            "unsupported Bolt access mode \"x\"",
         )
     );
 

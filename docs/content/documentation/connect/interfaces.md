@@ -49,6 +49,69 @@ Use server mode when testing:
 
 Server mode is the public integration path for applications that already speak PostgreSQL wire protocol.
 
+## HTTP query API
+
+The server exposes a JSON query endpoint on the observability HTTP listener (loopback only by default, `127.0.0.1:9187`):
+
+```
+POST /api/v1/query
+```
+
+It authenticates with HTTP Basic auth against the engine's roles, executes exactly one SQL statement per request against the `default` database, and returns JSON.
+
+Execute a query:
+
+```bash
+curl -s -u admin:StrongPassword42! \
+  -H 'Content-Type: application/json' \
+  -d '{"statement": "SELECT 1 AS one"}' \
+  http://127.0.0.1:9187/api/v1/query
+```
+
+```json
+{"columns":["one"],"rows":[[1]],"rowCount":1,"command":"SELECT"}
+```
+
+Named parameters use `$name` placeholders and are executed as prepared statements:
+
+```bash
+curl -s -u admin:StrongPassword42! \
+  -H 'Content-Type: application/json' \
+  -d '{"statement": "SELECT $value::INT AS one", "parameters": {"value": 1}}' \
+  http://127.0.0.1:9187/api/v1/query
+```
+
+Statements without a row set return the command tag and affected row count:
+
+```json
+{"columns":[],"rows":[],"rowCount":0,"command":"CREATE TABLE"}
+```
+
+SQL errors return the SQLSTATE code and message:
+
+```bash
+curl -s -u admin:StrongPassword42! \
+  -H 'Content-Type: application/json' \
+  -d '{"statement": "SELECT * FROM missing_table"}' \
+  http://127.0.0.1:9187/api/v1/query
+```
+
+```json
+{"error":{"code":"42P01","message":"relation \"missing_table\" does not exist (42P01)"}}
+```
+
+Missing or invalid credentials return HTTP 401.
+
+Limits (explicit, not configurable):
+
+- one SQL statement per request; batches are rejected with SQLSTATE `42601` before execution;
+- request body at most 2 MiB, statement at most 1 MiB;
+- at most 5 000 rows per response (SQLSTATE `54000` when exceeded) — paginate with `LIMIT`/`OFFSET`;
+- 30 second execution timeout;
+- `COPY` is not supported.
+
+The observability listener stays bound to loopback by default; the endpoint does not open any new network port.
+
 ## Embedded Rust
 
 Use the embedded API when the database should run in the same process as the application:

@@ -140,9 +140,9 @@ const SERVER_MIN_INTER_NODE_AUTH_TOKEN_BYTES: usize = 32;
 const SERVER_MIN_PASSWORD_LENGTH: usize = 12;
 // `aiondb init` credentials must satisfy the server password baseline.
 const _: () = assert!(INIT_BOOTSTRAP_PASSWORD_LENGTH >= SERVER_MIN_PASSWORD_LENGTH);
-const SERVER_DEFAULT_MAX_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 15);
-const SERVER_DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_secs(60 * 60 * 4);
-const SERVER_DEFAULT_MAX_TRANSACTION_IDLE_TIMEOUT: Duration = Duration::from_secs(60 * 10);
+const SERVER_DEFAULT_MAX_SESSION_IDLE_TIMEOUT: Duration = Duration::from_mins(15);
+const SERVER_DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_hours(4);
+const SERVER_DEFAULT_MAX_TRANSACTION_IDLE_TIMEOUT: Duration = Duration::from_mins(10);
 const SERVER_DEFAULT_MAX_SESSIONS_PER_ROLE: u32 = 50;
 
 #[derive(Debug, Default)]

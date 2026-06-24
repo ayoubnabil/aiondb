@@ -170,7 +170,7 @@ pub(crate) async fn spawn_bolt_compat_server(
     Ok(tokio::spawn(async move {
         loop {
             tokio::select! {
-                _ = wait_for_shutdown(shutdown_rx.clone()) => break,
+                () = wait_for_shutdown(shutdown_rx.clone()) => break,
                 accepted = listener.accept() => {
                     match accepted {
                         Ok((stream, peer_addr)) => {
@@ -269,12 +269,8 @@ pub(crate) async fn handle_bolt_connection(
     Ok(())
 }
 
-fn wait_for_shutdown(
-    mut shutdown_rx: watch::Receiver<bool>,
-) -> impl std::future::Future<Output = ()> {
-    async move {
-        let _ = shutdown_rx.changed().await;
-    }
+async fn wait_for_shutdown(mut shutdown_rx: watch::Receiver<bool>) {
+    let _ = shutdown_rx.changed().await;
 }
 
 fn negotiate_version(offered: &[u32; 4]) -> Option<u32> {
@@ -937,14 +933,14 @@ async fn handle_bolt_message(
                 .iter()
                 .map(|(k, v)| (*k, v.as_str()))
                 .collect();
-            let summary_with_bookmark = if !has_more {
+            let summary_with_bookmark = if has_more {
+                None
+            } else {
                 pending.bookmark.as_deref().map(|bookmark| {
                     let mut pairs = summary_pairs.clone();
                     pairs.push(("bookmark", bookmark));
                     pairs
                 })
-            } else {
-                None
             };
             write_chunked_message(
                 stream,
@@ -1127,8 +1123,8 @@ fn decode_begin_metadata(payload: &[u8]) -> Result<JsonMap<String, JsonValue>, i
     Ok(map)
 }
 
-fn decode_string_keyed_string_map<'a>(
-    input: &mut &'a [u8],
+fn decode_string_keyed_string_map(
+    input: &mut &[u8],
 ) -> Result<std::collections::HashMap<String, String>, io::Error> {
     let map_len = decode_map_len(input)?;
     ensure_bolt_collection_len(map_len, BOLT_MAX_METADATA_ENTRIES, "bolt string map")?;
@@ -1141,7 +1137,7 @@ fn decode_string_keyed_string_map<'a>(
     Ok(map)
 }
 
-fn decode_string_list<'a>(input: &mut &'a [u8]) -> Result<Vec<String>, io::Error> {
+fn decode_string_list(input: &mut &[u8]) -> Result<Vec<String>, io::Error> {
     let len = decode_list_len(input)?;
     ensure_bolt_collection_len(len, BOLT_MAX_COLLECTION_ITEMS, "bolt string list")?;
     let mut values = Vec::with_capacity(len);
@@ -1254,7 +1250,7 @@ fn decode_auth_metadata(payload: &[u8], signature: u8) -> Result<BoltHelloMetada
     })
 }
 
-fn decode_map_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_map_len(input: &mut &[u8]) -> Result<usize, io::Error> {
     let Some((&marker, rest)) = input.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -1265,17 +1261,17 @@ fn decode_map_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
     match marker {
         0xA0..=0xAF => Ok((marker & 0x0F) as usize),
         0xD8 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD9 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xDA => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }
@@ -1286,7 +1282,7 @@ fn decode_map_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
     }
 }
 
-fn decode_list_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_list_len(input: &mut &[u8]) -> Result<usize, io::Error> {
     let Some((&marker, rest)) = input.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -1297,17 +1293,17 @@ fn decode_list_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
     match marker {
         0x90..=0x9F => Ok((marker & 0x0F) as usize),
         0xD4 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD5 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xD6 => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }
@@ -1318,12 +1314,12 @@ fn decode_list_len<'a>(input: &mut &'a [u8]) -> Result<usize, io::Error> {
     }
 }
 
-fn decode_string<'a>(input: &mut &'a [u8]) -> Result<String, io::Error> {
+fn decode_string(input: &mut &[u8]) -> Result<String, io::Error> {
     decode_limited_string(input, BOLT_MAX_STRING_BYTES, "bolt string")
 }
 
-fn decode_limited_string<'a>(
-    input: &mut &'a [u8],
+fn decode_limited_string(
+    input: &mut &[u8],
     max_bytes: usize,
     context: &str,
 ) -> Result<String, io::Error> {
@@ -1336,9 +1332,9 @@ fn decode_limited_string<'a>(
     *input = rest;
     let (len, tail) = match marker {
         0x80..=0x8F => ((marker & 0x0F) as usize, *input),
-        0xD0 => decode_sized_len(*input, 1)?,
-        0xD1 => decode_sized_len(*input, 2)?,
-        0xD2 => decode_sized_len(*input, 4)?,
+        0xD0 => decode_sized_len(input, 1)?,
+        0xD1 => decode_sized_len(input, 2)?,
+        0xD2 => decode_sized_len(input, 4)?,
         _ => {
             return Err(io::Error::new(
                 io::ErrorKind::InvalidData,
@@ -1441,7 +1437,7 @@ fn decode_telemetry_api(payload: &[u8]) -> Result<i64, io::Error> {
     Ok(api)
 }
 
-fn decode_optional_usize<'a>(input: &mut &'a [u8]) -> Result<Option<usize>, io::Error> {
+fn decode_optional_usize(input: &mut &[u8]) -> Result<Option<usize>, io::Error> {
     let value = decode_optional_i64(input)?;
     match value {
         None => Ok(None),
@@ -1452,7 +1448,7 @@ fn decode_optional_usize<'a>(input: &mut &'a [u8]) -> Result<Option<usize>, io::
     }
 }
 
-fn decode_optional_i64<'a>(input: &mut &'a [u8]) -> Result<Option<i64>, io::Error> {
+fn decode_optional_i64(input: &mut &[u8]) -> Result<Option<i64>, io::Error> {
     let Some((&marker, rest)) = input.split_first() else {
         return Err(io::Error::new(
             io::ErrorKind::UnexpectedEof,
@@ -1940,7 +1936,14 @@ fn execute_run_message(
     let (statement, params) = rewrite_named_parameters(statement, &params)
         .map_err(|message| io::Error::new(io::ErrorKind::InvalidData, message))?;
     if let Some(procedure) = compat_procedure_for_sql(&statement) {
-        return compat_procedure_pending_query(engine, session, procedure);
+        let mut pending = compat_procedure_pending_query(engine, session, procedure)?;
+        pending.result_available_after_ms =
+            u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+        pending.summary.push((
+            "db",
+            database.unwrap_or_else(|| BOLT_DEFAULT_DATABASE.to_owned()),
+        ));
+        return Ok(pending);
     }
     ensure_supported_run_statement(&statement)?;
     let results = if params.is_empty() {
@@ -2281,7 +2284,7 @@ fn ensure_no_impersonation(metadata: &JsonMap<String, JsonValue>) -> Result<(), 
 
 fn ensure_supported_qid(qid: Option<i64>) -> Result<(), io::Error> {
     match qid {
-        None | Some(-1) | Some(0) => Ok(()),
+        None | Some(-1 | 0) => Ok(()),
         Some(qid) => Err(io::Error::new(
             io::ErrorKind::InvalidData,
             format!("unsupported Bolt qid {qid}"),
@@ -2445,7 +2448,7 @@ fn compat_procedure_rows(
             .iter()
             .map(|label| {
                 vec![(
-                    "relationshiptype".to_owned(),
+                    "relationshipType".to_owned(),
                     aiondb_engine::Value::Text(label.clone()),
                 )]
             })
@@ -2455,7 +2458,7 @@ fn compat_procedure_rows(
             .iter()
             .map(|key| {
                 vec![(
-                    "propertykey".to_owned(),
+                    "propertyKey".to_owned(),
                     aiondb_engine::Value::Text(key.clone()),
                 )]
             })
@@ -2473,10 +2476,10 @@ fn compat_procedure_default_projection(procedure: CompatProcedure) -> Vec<(Strin
         ],
         CompatProcedure::DbLabels => vec![("label".to_owned(), "label".to_owned())],
         CompatProcedure::DbRelationshipTypes => {
-            vec![("relationshiptype".to_owned(), "relationshipType".to_owned())]
+            vec![("relationshipType".to_owned(), "relationshipType".to_owned())]
         }
         CompatProcedure::DbPropertyKeys => {
-            vec![("propertykey".to_owned(), "propertyKey".to_owned())]
+            vec![("propertyKey".to_owned(), "propertyKey".to_owned())]
         }
     }
 }
@@ -2734,8 +2737,8 @@ fn encode_record_message(values: &[aiondb_engine::Value]) -> Result<Vec<u8>, io:
     Ok(payload)
 }
 
-fn decode_string_keyed_json_map<'a>(
-    input: &mut &'a [u8],
+fn decode_string_keyed_json_map(
+    input: &mut &[u8],
 ) -> Result<JsonMap<String, JsonValue>, io::Error> {
     let map_len = decode_map_len(input)?;
     ensure_bolt_collection_len(map_len, BOLT_MAX_PARAMETER_ENTRIES, "bolt json map")?;
@@ -2748,7 +2751,7 @@ fn decode_string_keyed_json_map<'a>(
     Ok(map)
 }
 
-fn decode_json_value<'a>(input: &mut &'a [u8], depth: usize) -> Result<JsonValue, io::Error> {
+fn decode_json_value(input: &mut &[u8], depth: usize) -> Result<JsonValue, io::Error> {
     if depth > 64 {
         return Err(io::Error::new(
             io::ErrorKind::InvalidData,
@@ -2836,21 +2839,21 @@ fn decode_json_value<'a>(input: &mut &'a [u8], depth: usize) -> Result<JsonValue
     }
 }
 
-fn decode_string_len_from_marker<'a>(marker: u8, input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_string_len_from_marker(marker: u8, input: &mut &[u8]) -> Result<usize, io::Error> {
     match marker {
         0x80..=0x8F => Ok((marker & 0x0F) as usize),
         0xD0 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD1 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xD2 => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }
@@ -2861,21 +2864,21 @@ fn decode_string_len_from_marker<'a>(marker: u8, input: &mut &'a [u8]) -> Result
     }
 }
 
-fn decode_list_len_from_marker<'a>(marker: u8, input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_list_len_from_marker(marker: u8, input: &mut &[u8]) -> Result<usize, io::Error> {
     match marker {
         0x90..=0x9F => Ok((marker & 0x0F) as usize),
         0xD4 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD5 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xD6 => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }
@@ -2886,21 +2889,21 @@ fn decode_list_len_from_marker<'a>(marker: u8, input: &mut &'a [u8]) -> Result<u
     }
 }
 
-fn decode_map_len_from_marker<'a>(marker: u8, input: &mut &'a [u8]) -> Result<usize, io::Error> {
+fn decode_map_len_from_marker(marker: u8, input: &mut &[u8]) -> Result<usize, io::Error> {
     match marker {
         0xA0..=0xAF => Ok((marker & 0x0F) as usize),
         0xD8 => {
-            let (len, tail) = decode_sized_len(*input, 1)?;
+            let (len, tail) = decode_sized_len(input, 1)?;
             *input = tail;
             Ok(len)
         }
         0xD9 => {
-            let (len, tail) = decode_sized_len(*input, 2)?;
+            let (len, tail) = decode_sized_len(input, 2)?;
             *input = tail;
             Ok(len)
         }
         0xDA => {
-            let (len, tail) = decode_sized_len(*input, 4)?;
+            let (len, tail) = decode_sized_len(input, 4)?;
             *input = tail;
             Ok(len)
         }

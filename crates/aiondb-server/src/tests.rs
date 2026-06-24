@@ -1076,6 +1076,186 @@ async fn query_api_route_supports_named_parameters() {
 }
 
 #[tokio::test]
+async fn api_query_route_requires_basic_auth() {
+    let app = observability_router(test_server_with_admin(), None);
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"statement":"SELECT 1 AS one"}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    assert_eq!(response.status(), StatusCode::UNAUTHORIZED);
+}
+
+#[tokio::test]
+async fn api_query_route_executes_simple_statement() {
+    let app = observability_router(test_server_with_admin(), None);
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("admin:StrongPass123!")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("authorization", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"statement":"SELECT $value::INT AS one","parameters":{"value":1}}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let payload: JsonValue = serde_json::from_slice(&body).expect("json payload");
+    assert_eq!(status, StatusCode::OK, "payload: {payload}");
+    assert_eq!(payload["columns"], serde_json::json!(["one"]));
+    assert_eq!(payload["rows"], serde_json::json!([[1]]));
+    assert_eq!(payload["rowCount"], serde_json::json!(1));
+    assert_eq!(payload["command"], serde_json::json!("SELECT"));
+}
+
+#[tokio::test]
+async fn api_query_route_returns_command_tag_for_ddl() {
+    let app = observability_router(test_server_with_admin(), None);
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("admin:StrongPass123!")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("authorization", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"statement":"CREATE TABLE api_query_ddl (id INT)"}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let payload: JsonValue = serde_json::from_slice(&body).expect("json payload");
+    assert_eq!(status, StatusCode::OK, "payload: {payload}");
+    assert_eq!(payload["columns"], serde_json::json!([]));
+    assert_eq!(payload["rows"], serde_json::json!([]));
+    assert_eq!(payload["command"], serde_json::json!("CREATE TABLE"));
+}
+
+#[tokio::test]
+async fn api_query_route_returns_sqlstate_on_sql_error() {
+    let app = observability_router(test_server_with_admin(), None);
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("admin:StrongPass123!")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("authorization", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"statement":"SELECT * FROM api_query_missing_table"}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let payload: JsonValue = serde_json::from_slice(&body).expect("json payload");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "payload: {payload}");
+    assert_eq!(payload["error"]["code"], serde_json::json!("42P01"));
+    assert!(
+        payload["error"]["message"].is_string(),
+        "payload: {payload}"
+    );
+}
+
+#[tokio::test]
+async fn api_query_route_rejects_multiple_statements() {
+    let app = observability_router(test_server_with_admin(), None);
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("admin:StrongPass123!")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("authorization", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(r#"{"statement":"SELECT 1; SELECT 2"}"#))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let payload: JsonValue = serde_json::from_slice(&body).expect("json payload");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "payload: {payload}");
+    assert_eq!(payload["error"]["code"], serde_json::json!("42601"));
+}
+
+#[tokio::test]
+async fn api_query_route_enforces_response_row_limit() {
+    let app = observability_router(test_server_with_admin(), None);
+    let auth = format!(
+        "Basic {}",
+        base64::engine::general_purpose::STANDARD.encode("admin:StrongPass123!")
+    );
+    let response = app
+        .oneshot(
+            Request::builder()
+                .method("POST")
+                .uri("/api/v1/query")
+                .header("authorization", auth)
+                .header("content-type", "application/json")
+                .body(Body::from(
+                    r#"{"statement":"SELECT * FROM generate_series(1, 5001)"}"#,
+                ))
+                .expect("request"),
+        )
+        .await
+        .expect("api query response");
+
+    let status = response.status();
+    let body = to_bytes(response.into_body(), usize::MAX)
+        .await
+        .expect("body bytes");
+    let payload: JsonValue = serde_json::from_slice(&body).expect("json payload");
+    assert_eq!(status, StatusCode::BAD_REQUEST, "payload: {payload}");
+    assert_eq!(payload["error"]["code"], serde_json::json!("54000"));
+}
+
+#[tokio::test]
 async fn query_api_tx_commit_executes_multiple_statements() {
     let app = observability_router(test_server_with_admin(), None);
     let auth = format!(
