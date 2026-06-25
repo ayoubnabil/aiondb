@@ -5,7 +5,22 @@ order: 90
 
 # Release Notes
 
-> New in v0.3: the vector update is live. Start with [What's New in v0.3](/documentation/project/whats-new-v0-3.html) and [v0.3 Vector Performance](/documentation/evaluate/v0-3-vector-performance.html).
+> In development: v0.5 adds guided setup, configuration files, a 128 MiB default buffer pool, dynamic-programming join ordering, and release binaries. See [What's New in v0.5](/documentation/project/whats-new-v0-5.html). The latest release line is v0.3; start with [What's New in v0.3](/documentation/project/whats-new-v0-3.html) and [v0.3 Vector Performance](/documentation/evaluate/v0-3-vector-performance.html).
+
+## v0.5 in development
+
+v0.5 is the developer-experience and installation update. It is not released yet; the changes below are shipped on the v0.5 development branch. The full product-facing delta is in [What's New in v0.5](/documentation/project/whats-new-v0-5.html).
+
+### Highlights
+
+- `aiondb init` prepares a data directory, writes a commented `aiondb.conf` (owner read/write only), and prints strong generated bootstrap credentials once.
+- `aiondb serve --config <path>` loads `KEY=VALUE` configuration with environment > file > defaults precedence and fails fast on missing files or unknown keys.
+- Default storage buffer pools raised to 128 MiB total (table 8192 / index 6144 / snapshot 2048 frames of 8 KiB), matching PostgreSQL's `shared_buffers` default, with the new `AIONDB_STORAGE_INDEX_POOL_FRAMES` knob.
+- Bounded dynamic-programming join ordering for queries joining up to 10 relations; the DP order is adopted only when strictly cheaper than the previous greedy ordering.
+- Tagged releases attach `aiondb-<version>-<os>-<arch>.tar.gz` archives with `.sha256` checksums for linux x86_64, linux aarch64, and macos arm64, installable through `packaging/install.sh`.
+- Docker images are built multi-arch (linux/amd64 and linux/arm64), and `docker-compose.yml` works without a repository checkout (see `packaging/INSTALL.md`).
+
+The downloadable artifacts become available when the first v0.5 release is published.
 
 ## v0.3 vector update
 

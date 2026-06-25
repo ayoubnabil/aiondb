@@ -5,7 +5,7 @@ order: 11
 
 # Installation
 
-AionDB v0.1 is distributed as source, a release binary you can build locally, and prebuilt container images for local evaluation.
+AionDB is distributed as source, prebuilt container images for local evaluation, and, starting with the v0.5 release, prebuilt release binaries with a checksum-verifying installer.
 
 ## Get the source
 
@@ -76,8 +76,13 @@ image published from a fork. The `Docker` GitHub Actions workflow publishes the
 default `main` images on every push to `main`, so this path only downloads
 images and starts containers. After the first image pull, repeated starts should
 only take the time needed for container creation and the `/readyz` health check.
+If the image pull is denied, the GHCR package is not public (or you are
+rate-limited); authenticate with `docker login ghcr.io` or build from source.
 
-To run only the database server without the dashboard:
+`docker-compose.yml` is self-contained and can also run without a repository
+checkout; see `packaging/INSTALL.md` for that variant.
+
+To run only the database server without Studio:
 
 ```bash
 docker compose up
@@ -93,6 +98,46 @@ docker run --rm -it \
   -v aiondb-data:/var/lib/aiondb/data \
   ghcr.io/ayoubnabil/aiondb:main
 ```
+
+## Release Binary
+
+Starting with the v0.5 release, each tagged GitHub Release attaches
+`aiondb-<version>-<os>-<arch>.tar.gz` archives with matching `.sha256`
+checksum files for linux x86_64, linux aarch64, and macos arm64. Until the
+first such release is published there is nothing to download here; use the
+container images or build from source.
+
+Install the latest released binary into `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | sh
+```
+
+The installer detects the OS and CPU architecture, downloads the matching
+archive from GitHub Releases, verifies the SHA256 checksum, and copies the
+`aiondb` binary into the install directory. It never uses sudo and never
+writes outside the install directory and a temporary directory.
+
+Environment overrides:
+
+```bash
+# Install a specific release tag instead of the latest release.
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | AIONDB_VERSION=v0.5.0 sh
+
+# Install into a different directory (must be writable without sudo).
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | AIONDB_INSTALL_DIR="$HOME/bin" sh
+```
+
+To verify a release archive manually instead:
+
+```bash
+curl -fsSLO https://github.com/ayoubnabil/aiondb/releases/download/v0.5.0/aiondb-0.5.0-linux-x86_64.tar.gz
+curl -fsSLO https://github.com/ayoubnabil/aiondb/releases/download/v0.5.0/aiondb-0.5.0-linux-x86_64.tar.gz.sha256
+sha256sum -c aiondb-0.5.0-linux-x86_64.tar.gz.sha256
+tar -xzf aiondb-0.5.0-linux-x86_64.tar.gz
+```
+
+See `packaging/INSTALL.md` for the full install notes.
 
 ## Build From Source
 
@@ -125,6 +170,33 @@ AIONDB_ALLOW_UNENCRYPTED_STORAGE=true \
 target/release/aiondb --data-dir ./data/aiondb --storage-backend durable
 ```
 
+## Initialize a Local Instance
+
+`aiondb init` prepares a persistent local instance instead of passing
+everything through environment variables. It creates the data directory,
+writes a commented `aiondb.conf` (owner read/write only) with strong
+generated bootstrap credentials, prints the credentials once, and prints
+the exact command to start the server. It refuses to overwrite a non-empty
+data directory or an existing config file.
+
+```bash
+target/release/aiondb init --data-dir ./data/aiondb
+target/release/aiondb serve --config ./data/aiondb/aiondb.conf
+```
+
+Use `--output <path>` to write the config file somewhere other than
+`<data-dir>/aiondb.conf`.
+
+`--config` accepts a `KEY=VALUE` file using the same keys as the `AIONDB_*`
+environment variables. Real environment variables take precedence over
+file values (priority: environment > file > defaults), and startup fails if
+the file is missing, unreadable, or contains an unknown key.
+
+If the data directory is not on a LUKS/dm-crypt encrypted filesystem,
+`init` prints a note and the server refuses persistent storage until
+`AIONDB_ALLOW_UNENCRYPTED_STORAGE=true` is uncommented in the generated
+config file (development only).
+
 ## Local Archive
 
 Create a minimal binary archive:
@@ -137,7 +209,7 @@ The archive lands under `target/` and contains the `aiondb` binary, public READM
 
 ## Notes
 
-Observability stays bound to loopback inside the container and is used by the container healthcheck through `/readyz`. This matches the v0.1 policy that observability should not be exposed directly.
+Observability stays bound to loopback inside the container and is used by the container healthcheck through `/readyz`. This matches the policy that observability should not be exposed directly.
 
 For production-like tests, set explicit secrets, mount the data volume on encrypted storage, and remove `AIONDB_ALLOW_UNENCRYPTED_STORAGE=true`.
 

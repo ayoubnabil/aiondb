@@ -183,7 +183,7 @@ RETURN d.title, next.title
 LIMIT 10;
 ```
 
-Graph support is still evolving in v0.1. If a graph query does not work for your pattern, rewrite it as explicit SQL joins and file a reduced repro.
+Graph support is still evolving. If a graph query does not work for your pattern, rewrite it as explicit SQL joins and file a reduced repro.
 
 ## Clean up
 

@@ -5,10 +5,10 @@ AionDB is a Rust database. It speaks the PostgreSQL wire protocol, stores
 rows on disk through its own storage engine, and adds vector and graph
 access paths on top of the same catalog.
 
-Status: v0.3. Alpha. Not for production data.
+Status: v0.4. Alpha. Not for production data.
 
-The current development branch is v0.4 (planner, joins, graph execution,
-memory use).
+The current development branch is v0.5 (installation, configuration,
+planner performance, release packaging).
 
 
 Quick start
@@ -30,6 +30,17 @@ psql:
     psql "host=127.0.0.1 port=${AIONDB_PGWIRE_PORT:-5432} \
           dbname=default user=$AIONDB_BOOTSTRAP_USER sslmode=disable"
 
+Release binary (downloads start working with the first v0.5 release):
+
+    curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | sh
+    aiondb init --data-dir ./data/aiondb
+    aiondb serve --config ./data/aiondb/aiondb.conf
+
+`aiondb init` creates the data directory and writes an `aiondb.conf` with
+generated bootstrap credentials, printed once. If the data directory is not
+on an encrypted filesystem, uncomment `AIONDB_ALLOW_UNENCRYPTED_STORAGE=true`
+in the generated file (development only). See `packaging/INSTALL.md`.
+
 From source:
 
     cargo build --release -p aiondb-server --bin aiondb
@@ -45,6 +56,8 @@ What works today
 * HNSW and IVF-flat indexes. L2, cosine, inner product, L1.
 * Node labels and edge labels over ordinary tables.
 * Health, metrics, doctor, upgrade, dump, restore.
+* `aiondb init` for guided setup, `serve --config <file>` for file-based
+  configuration (priority: environment > file > defaults).
 * Docker Compose for server and Studio.
 * Reproducible benchmark harnesses under `benchmarks/`.
 

@@ -7,7 +7,7 @@ order: 10
 
 This page gets AionDB running locally from prebuilt containers, creates a
 development user, connects with `psql`, and runs the first query. It is the
-shortest path for a local v0.1 evaluation.
+shortest path for a local evaluation.
 
 ## Requirements
 
@@ -41,6 +41,22 @@ the `studio` profile:
 ```bash
 docker compose up
 ```
+
+## Install a Release Binary
+
+Starting with the v0.5 release, tagged GitHub Releases attach prebuilt
+`aiondb` binaries for linux x86_64, linux aarch64, and macos arm64. Once a
+release with binaries is published, this one-liner downloads the latest
+binary, verifies its SHA256 checksum, and installs it into `~/.local/bin`:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/ayoubnabil/aiondb/main/packaging/install.sh | sh
+```
+
+Until the first v0.5 release is published there are no binaries to download;
+use the container images above or build from source below. See
+[Installation](/documentation/start/installation.html) for installer
+options and manual checksum verification.
 
 ## Build From Source
 
@@ -100,9 +116,35 @@ Expected result:
   1 | pgwire smoke test
 ```
 
+## Initialize a persistent instance
+
+`aiondb init` prepares a persistent local instance in one step. It creates
+the data directory, writes a commented `aiondb.conf` (owner read/write
+only) with strong generated bootstrap credentials, prints the credentials
+once, and prints the exact command to start the server. It refuses to
+overwrite a non-empty data directory or an existing config file.
+
+```bash
+target/release/aiondb init --data-dir ./data/aiondb
+target/release/aiondb serve --config ./data/aiondb/aiondb.conf
+```
+
+Store the printed bootstrap password: it is shown only once (it is also
+written to the config file). If the data directory is not on an encrypted
+filesystem, `init` prints a note and the server refuses persistent storage
+until you uncomment `AIONDB_ALLOW_UNENCRYPTED_STORAGE=true` in the
+generated config file (development only).
+
+`--config` accepts a `KEY=VALUE` file using the same keys as the `AIONDB_*`
+environment variables. Real environment variables take precedence over
+file values (priority: environment > file > defaults), and startup fails if
+the file is missing, unreadable, or contains an unknown key. See
+[Configuration](/documentation/manage/configuration.html) for the full key
+list.
+
 ## Persistent local data
 
-Use a data directory for durable local testing:
+Alternatively, configure a data directory by hand for durable local testing:
 
 ```bash
 AIONDB_BOOTSTRAP_USER=dev \
@@ -137,4 +179,4 @@ fn main() -> aiondb_embedded::DbResult<()> {
 - [Core Concepts](/documentation/learn/core-concepts.html) explains the data model.
 - [Tutorial](/documentation/start/tutorial.html) walks through SQL, graph labels, and vector scoring together.
 - [Interfaces](/documentation/connect/interfaces.html) covers server and embedded usage.
-- [Limitations](/documentation/evaluate/limitations.html) lists v0.1 boundaries.
+- [Limitations](/documentation/evaluate/limitations.html) lists current boundaries.
