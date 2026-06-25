@@ -1925,10 +1925,7 @@ fn binder_accepts_cypher_foreach_in_direct_pipeline() {
             crate::binder::BoundCypherClauseRef::Match(_),
             crate::binder::BoundCypherClauseRef::Foreach(_),
             crate::binder::BoundCypherClauseRef::With(_)
-        ] | [
-            crate::binder::BoundCypherClauseRef::Match(_),
-            crate::binder::BoundCypherClauseRef::Foreach(_),
-            crate::binder::BoundCypherClauseRef::Call(_)
+                | crate::binder::BoundCypherClauseRef::Call(_)
         ] | [
             crate::binder::BoundCypherClauseRef::Match(_),
             crate::binder::BoundCypherClauseRef::Foreach(_),

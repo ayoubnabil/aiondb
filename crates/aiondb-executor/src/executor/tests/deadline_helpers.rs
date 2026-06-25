@@ -14,6 +14,8 @@ fn check_deadline_with_past_deadline_returns_error() {
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn check_deadline_with_future_deadline_returns_ok() {
     let future = Instant::now() + Duration::from_secs(60);
     let ctx = ExecutionContext {

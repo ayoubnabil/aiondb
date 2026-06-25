@@ -63,6 +63,8 @@ impl CrashRecoveryCoordinator {
         Ok(())
     }
 
+    // `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+    #[allow(clippy::duration_suboptimal_units)]
     pub fn wait_for_quorum<F: FnMut() -> bool>(&self, mut quorum_check: F) -> DbResult<()> {
         self.set_phase(RecoveryPhase::WaitingForQuorum);
         let start = std::time::Instant::now();

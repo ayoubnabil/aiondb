@@ -1300,13 +1300,10 @@ fn plan_caught_up_learner_repair_for_shard(
     }
 
     if replace_down_voters {
-        loop {
-            let Some(remove_position) = target_placements.iter().position(|placement| {
-                placement.role == ReplicaRole::Follower
-                    && !node_is_live_or_unknown(&placement.node_id, nodes)
-            }) else {
-                break;
-            };
+        while let Some(remove_position) = target_placements.iter().position(|placement| {
+            placement.role == ReplicaRole::Follower
+                && !node_is_live_or_unknown(&placement.node_id, nodes)
+        }) {
             let Some(promote_position) = next_caught_up_live_learner_position(
                 shard,
                 &target_placements,

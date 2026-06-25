@@ -2708,8 +2708,7 @@ impl Executor {
                                             }
                                         }
                                         if !deferred_matches.is_empty() {
-                                            deferred_matches
-                                                .sort_unstable_by(|left, right| left.0.cmp(&right.0));
+                                            deferred_matches.sort_unstable_by_key(|left| left.0);
                                             for (_, combined) in deferred_matches {
                                                 if !push_projected_row(
                                                     &mut result_rows,

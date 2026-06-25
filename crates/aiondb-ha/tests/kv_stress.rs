@@ -143,6 +143,8 @@ async fn readers_never_see_torn_values_during_writer_storm() {
 }
 
 #[tokio::test(flavor = "multi_thread", worker_threads = 4)]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 async fn lock_contention_admits_exactly_one_winner() {
     let (_tmp, _reg, engine, group) = fresh_engine();
     let svc = Arc::new(DistributedLockService::new(engine, group));

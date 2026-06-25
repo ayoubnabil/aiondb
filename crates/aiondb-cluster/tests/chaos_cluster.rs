@@ -333,6 +333,8 @@ fn chaos_5_nodes_random_ops_with_partitions() {
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn chaos_lease_singularity_under_repeated_transfers() {
     let leases = LeaseRegistry::new();
     let mut rng = ChaosRng::new(42);

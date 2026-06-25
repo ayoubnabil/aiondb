@@ -559,6 +559,8 @@ fn registered_dispatcher_passes_shard_id_to_remote_handler_context() {
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn node_registry_passes_shard_id_to_remote_handler_context() {
     let (executor, _, _) = make_executor();
     let registry = Arc::new(NodeRegistry::with_circuit_breaker_config(
@@ -607,6 +609,8 @@ fn node_registry_passes_shard_id_to_remote_handler_context() {
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn registered_dispatcher_uses_node_registry_circuit_breaker_for_registered_remotes() {
     let (executor, _, _) = make_executor();
     let registry = Arc::new(NodeRegistry::with_circuit_breaker_config(
@@ -669,6 +673,8 @@ fn registered_dispatcher_uses_node_registry_circuit_breaker_for_registered_remot
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn registered_dispatcher_falls_back_to_direct_handler_for_unregistered_registry_node() {
     let (executor, _, _) = make_executor();
     let registry = Arc::new(NodeRegistry::with_circuit_breaker_config(

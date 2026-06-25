@@ -1675,7 +1675,7 @@ mod tests {
             );
 
             for alias in procedure.aliases {
-                assert!(names.insert(*alias), "duplicate procedure alias {}", alias,);
+                assert!(names.insert(*alias), "duplicate procedure alias {}", alias);
             }
         }
     }

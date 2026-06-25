@@ -137,6 +137,8 @@ impl BootstrapTokenStore {
 }
 
 #[cfg(test)]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 mod tests {
     use super::*;
 

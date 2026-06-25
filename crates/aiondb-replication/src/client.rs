@@ -28,6 +28,8 @@ use crate::metrics::ReplicaMetrics;
 use crate::tls::maybe_upgrade_to_tls;
 
 const CONNECT_TIMEOUT: Duration = Duration::from_secs(5);
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 const READ_TIMEOUT: Duration = Duration::from_secs(60);
 const BACKOFF_INITIAL: Duration = Duration::from_millis(250);
 const BACKOFF_MAX: Duration = Duration::from_secs(30);

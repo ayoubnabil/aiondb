@@ -226,7 +226,7 @@ fn compute_correlation(samples: &mut [(u64, String)]) -> f64 {
         return 0.0;
     }
     // Rank by physical position.
-    samples.sort_by(|a, b| a.0.cmp(&b.0));
+    samples.sort_by_key(|a| a.0);
     let physical_ranks: Vec<f64> = (0..n).map(|i| i as f64).collect();
     // Rank by value (stable on ties to keep the rank assignment well
     // defined; ties are rare in practice and PG handles them similarly).

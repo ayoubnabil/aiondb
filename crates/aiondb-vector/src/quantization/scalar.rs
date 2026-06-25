@@ -39,6 +39,7 @@ impl ScalarQuantizer {
     /// - Empty samples list.
     /// - Samples with inconsistent dims.
     /// - Any sample containing a non-finite component.
+    ///
     /// Train from already-borrowed slices. Avoids the per-sample clone
     /// that [`train`] would force when the caller already holds an
     /// `&[(_, Vec<f32>)]` (or similar) and wants to feed the vectors

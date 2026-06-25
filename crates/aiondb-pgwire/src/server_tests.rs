@@ -59,6 +59,8 @@ fn config_default_values() {
 }
 
 #[test]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 fn config_clone() {
     let cfg = PgWireConfig {
         bind_address: "0.0.0.0".to_string(),

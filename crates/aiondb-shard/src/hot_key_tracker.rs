@@ -63,7 +63,7 @@ impl HotKeyTracker {
                 .iter()
                 .map(|k| (k.clone(), self.estimate_locked(&g, k)))
                 .collect();
-            by_count.sort_by(|a, b| b.1.cmp(&a.1));
+            by_count.sort_by_key(|e| std::cmp::Reverse(e.1));
             by_count.truncate(self.capacity * 4);
             g.samples = by_count.into_iter().map(|(k, _)| k).collect();
         }
@@ -81,7 +81,7 @@ impl HotKeyTracker {
                 estimated_count: self.estimate_locked(&g, k),
             })
             .collect();
-        out.sort_by(|a, b| b.estimated_count.cmp(&a.estimated_count));
+        out.sort_by_key(|k| std::cmp::Reverse(k.estimated_count));
         out.truncate(self.capacity);
         out
     }

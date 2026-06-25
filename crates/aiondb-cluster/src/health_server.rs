@@ -83,9 +83,7 @@ async fn serve(source: Arc<dyn ProbeSource>, stream: &mut TcpStream) -> io::Resu
     let method = request_parts.next().unwrap_or("");
     let path = request_parts.next().unwrap_or("/").to_string();
     let inputs = source.collect();
-    let (status, body) = if method != "GET" {
-        ("405 Method Not Allowed", "method not allowed\n".to_string())
-    } else {
+    let (status, body) = if method == "GET" {
         match path.as_str() {
             "/healthz" => match evaluate_healthz(&inputs) {
                 HealthStatus::Healthy => ("200 OK", "ok\n".to_string()),
@@ -106,6 +104,8 @@ async fn serve(source: Arc<dyn ProbeSource>, stream: &mut TcpStream) -> io::Resu
             },
             _ => ("404 Not Found", "not found\n".to_string()),
         }
+    } else {
+        ("405 Method Not Allowed", "method not allowed\n".to_string())
     };
     let response = format!(
         "HTTP/1.1 {status}\r\nContent-Type: text/plain\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",

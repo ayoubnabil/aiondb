@@ -57,10 +57,7 @@ pub fn delta_stepping(graph: &WeightedCsrGraph, source: u32, delta: f64) -> Vec<
         // Settle this bucket: repeatedly relax light edges from nodes still
         // landing in it, accumulating the set of nodes it ever held.
         let mut settled: Vec<u32> = Vec::new();
-        loop {
-            let Some(current) = buckets.remove(&idx) else {
-                break;
-            };
+        while let Some(current) = buckets.remove(&idx) {
             if current.is_empty() {
                 break;
             }

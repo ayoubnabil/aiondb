@@ -183,6 +183,8 @@ async fn run_sink(
     let mut deadline: Option<Instant> = None;
 
     loop {
+        // `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+        #[allow(clippy::duration_suboptimal_units)]
         let sleep_for = match deadline {
             Some(d) => d.saturating_duration_since(Instant::now()),
             None => Duration::from_secs(60),

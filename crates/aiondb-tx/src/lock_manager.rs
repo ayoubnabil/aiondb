@@ -299,6 +299,8 @@ impl LockState {
 /// Default lock wait timeout (1 second). Prevents indefinite blocking when a
 /// lock holder becomes stuck (e.g. disconnected client without TCP keepalive).
 const DEFAULT_LOCK_TIMEOUT: Duration = Duration::from_secs(1);
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 const MAX_LOCK_WAIT_CHUNK: Duration = Duration::from_secs(60);
 
 /// Lock-state shard count. Must be a power of two so that

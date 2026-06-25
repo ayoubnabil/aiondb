@@ -238,7 +238,6 @@ mod tests {
 
     #[test]
     fn request_line_parser_rejects_trailing_tokens() {
-        let err = parse_request_line(b"GET /metrics HTTP/1.1 extra\r\n").unwrap_err();
-        assert_eq!(err, ());
+        parse_request_line(b"GET /metrics HTTP/1.1 extra\r\n").unwrap_err();
     }
 }

@@ -1083,16 +1083,13 @@ fn pgvector_regprocedure_signature_supported(proc_name: &str, arg_oids: &[i32]) 
         (
             "vector_to_float4" | "vector_to_halfvec" | "vector_to_sparsevec" | "binary_quantize",
             [COMPAT_PGVECTOR_VECTOR_OID, 23, 16]
-        ) | ("halfvec_to_float4", [COMPAT_PGVECTOR_HALFVEC_OID, 23, 16])
-            | ("halfvec_to_vector", [COMPAT_PGVECTOR_HALFVEC_OID, 23, 16])
-            | (
-                "halfvec_to_sparsevec",
-                [COMPAT_PGVECTOR_HALFVEC_OID, 23, 16]
-            )
-            | (
-                "sparsevec_to_vector" | "sparsevec_to_halfvec",
-                [COMPAT_PGVECTOR_SPARSEVEC_OID, 23, 16]
-            )
+        ) | (
+            "halfvec_to_float4" | "halfvec_to_vector" | "halfvec_to_sparsevec",
+            [COMPAT_PGVECTOR_HALFVEC_OID, 23, 16]
+        ) | (
+            "sparsevec_to_vector" | "sparsevec_to_halfvec",
+            [COMPAT_PGVECTOR_SPARSEVEC_OID, 23, 16]
+        )
     );
     let vector_binary = matches!(
         arg_oids,
@@ -1144,9 +1141,10 @@ fn pgvector_regprocedure_signature_supported(proc_name: &str, arg_oids: &[i32]) 
         || sparsevec_unary
         || matches!(
             (proc_name, arg_oids),
-            ("vector_in" | "halfvec_in" | "sparsevec_in", [2275])
-                | ("vector_in" | "halfvec_in" | "sparsevec_in", [2275, 26, 23])
-                | ("vector_out", [COMPAT_PGVECTOR_VECTOR_OID])
+            (
+                "vector_in" | "halfvec_in" | "sparsevec_in",
+                [2275] | [2275, 26, 23]
+            ) | ("vector_out", [COMPAT_PGVECTOR_VECTOR_OID])
                 | ("halfvec_out", [COMPAT_PGVECTOR_HALFVEC_OID])
                 | ("sparsevec_out", [COMPAT_PGVECTOR_SPARSEVEC_OID])
                 | (

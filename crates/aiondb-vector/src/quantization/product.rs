@@ -26,7 +26,7 @@ fn usize_to_f32(value: usize) -> f32 {
     value as f32
 }
 
-#[inline(always)]
+#[inline]
 fn subspace_l2_squared(a: &[f32], b: &[f32]) -> f32 {
     if a.len() != b.len() {
         return f32::NAN;
@@ -42,7 +42,7 @@ fn subspace_l2_squared(a: &[f32], b: &[f32]) -> f32 {
     crate::simd::dispatch::l2_squared_f32(a, b)
 }
 
-#[inline(always)]
+#[inline]
 fn flat_subspace_l2_squared(sample: &[f32], centroids: &[f32], offset: usize, len: usize) -> f32 {
     debug_assert!(sample.len() >= len);
     debug_assert!(offset + len <= centroids.len());
@@ -689,8 +689,8 @@ fn kmeans_subspace(
                 }
             }
         }
-        for c in 0..k {
-            if counts[c] == 0 {
+        for (c, &count) in counts.iter().enumerate().take(k) {
+            if count == 0 {
                 // Empty cluster: re-seat it on a deterministic sample.
                 let pick = u64_to_usize(lcg.next_u64()) % n;
                 let offset = c * sub_dims;
@@ -698,7 +698,7 @@ fn kmeans_subspace(
                     .copy_from_slice(&samples[pick][sub_start..sub_end]);
                 continue;
             }
-            let inv = 1.0f32 / usize_to_f32(counts[c]);
+            let inv = 1.0f32 / usize_to_f32(count);
             let offset = c * sub_dims;
             for d in 0..sub_dims {
                 centroids[offset + d] = sums[offset + d] * inv;

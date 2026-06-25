@@ -23,6 +23,8 @@ use super::*;
 const DEFAULT_MAX_COPY_IN_BUFFER: usize = 8 * 1024 * 1024;
 const MIN_COPY_IN_BUFFER: usize = 1024;
 const MAX_COPY_IN_BUFFER: usize = 64 * 1024 * 1024;
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 const DEFAULT_COPY_IN_TOTAL_TIMEOUT: Duration = Duration::from_secs(60 * 15);
 const COPY_IN_CANCEL_POLL_INTERVAL: Duration = Duration::from_millis(100);
 

@@ -551,24 +551,15 @@ impl Parser {
             // BIT with optional (n) length (identifier fallback for unrecognised case)
             "BIT" => {
                 self.advance();
-                // Check for BIT VARYING
-                if self.consume_keyword(Keyword::Varying).is_some() {
-                    if self.consume_kind(&TokenKind::LParen) {
-                        if matches!(self.current().kind, TokenKind::Integer(_)) {
-                            self.advance();
-                        }
-                        self.expect_token(&TokenKind::RParen)?;
+                // BIT and BIT VARYING both map to Text; consume the optional VARYING.
+                let _ = self.consume_keyword(Keyword::Varying);
+                if self.consume_kind(&TokenKind::LParen) {
+                    if matches!(self.current().kind, TokenKind::Integer(_)) {
+                        self.advance();
                     }
-                    DataType::Text
-                } else {
-                    if self.consume_kind(&TokenKind::LParen) {
-                        if matches!(self.current().kind, TokenKind::Integer(_)) {
-                            self.advance();
-                        }
-                        self.expect_token(&TokenKind::RParen)?;
-                    }
-                    DataType::Text
+                    self.expect_token(&TokenKind::RParen)?;
                 }
+                DataType::Text
             }
             // VARBIT with optional (n) length
             "VARBIT" => {

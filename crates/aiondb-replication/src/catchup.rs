@@ -40,6 +40,8 @@ pub const DEFAULT_MAX_LAG_BYTES: u64 = 1024 * 1024 * 1024;
 
 /// Default duration after which a stuck snapshot send is considered
 /// failed and removed from the coordinator.
+// `Duration::from_hours` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 pub const DEFAULT_SNAPSHOT_TIMEOUT: Duration = Duration::from_secs(60 * 60);
 
 /// Why the policy decided a snapshot is mandatory.

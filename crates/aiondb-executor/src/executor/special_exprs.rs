@@ -1801,12 +1801,10 @@ fn parse_vector_top_k_usize_option(
                 format!("vector_top_k_ids() {option_name} is out of range"),
             )
         })?),
-        _ => {
-            return Err(DbError::bind_error(
-                SqlState::DatatypeMismatch,
-                format!("vector_top_k_ids() {option_name} must be an integer"),
-            ));
-        }
+        _ => Err(DbError::bind_error(
+            SqlState::DatatypeMismatch,
+            format!("vector_top_k_ids() {option_name} must be an integer"),
+        )),
     }
 }
 

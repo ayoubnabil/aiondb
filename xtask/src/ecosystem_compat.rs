@@ -289,19 +289,16 @@ pub(crate) fn run(opts: EcosystemCompatOptions) -> ExitCode {
             println!("{:<22} {}", suite.name, suite.description);
         }
         println!(
-            "{:<22} {}",
-            "group:neo4j-p0",
-            "Neo4j P0 wave: python driver, javascript driver, java driver, cypher-shell"
+            "{:<22} Neo4j P0 wave: python driver, javascript driver, java driver, cypher-shell",
+            "group:neo4j-p0"
         );
         println!(
-            "{:<22} {}",
-            "group:neo4j-http-p1",
-            "Neo4j HTTP P1 wave: query API discovery, query, parameters, transactions"
+            "{:<22} Neo4j HTTP P1 wave: query API discovery, query, parameters, transactions",
+            "group:neo4j-http-p1"
         );
         println!(
-            "{:<22} {}",
-            "group:neo4j-browser-p0",
-            "Neo4j Browser P0 wave: Bolt procedure preflight compatibility"
+            "{:<22} Neo4j Browser P0 wave: Bolt procedure preflight compatibility",
+            "group:neo4j-browser-p0"
         );
         return ExitCode::SUCCESS;
     }

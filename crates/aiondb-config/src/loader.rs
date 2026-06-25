@@ -676,12 +676,15 @@ fn validate_config(config: &RuntimeConfig) -> DbResult<()> {
         return Err(DbError::internal("pgwire.startup_timeout must be >= 1ms"));
     }
     // guardrail (audit config M-02). Refuse the obvious sentinel.
-    if config.limits.statement_timeout >= Duration::from_secs(86_400 * 365) {
+    // `Duration::from_hours` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+    #[allow(clippy::duration_suboptimal_units)]
+    const ONE_YEAR: Duration = Duration::from_secs(86_400 * 365);
+    if config.limits.statement_timeout >= ONE_YEAR {
         return Err(DbError::internal(
             "AIONDB_LIMITS_STATEMENT_TIMEOUT_MS must be < 1 year (365 days)",
         ));
     }
-    if config.limits.lock_timeout >= Duration::from_secs(86_400 * 365) {
+    if config.limits.lock_timeout >= ONE_YEAR {
         return Err(DbError::internal(
             "AIONDB_LIMITS_LOCK_TIMEOUT_MS must be < 1 year (365 days)",
         ));

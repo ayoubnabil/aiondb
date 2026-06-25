@@ -923,6 +923,8 @@ fn malformed_state_error(path: &Path, line_no: usize) -> DbError {
 }
 
 #[cfg(test)]
+// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
 mod tests {
     use super::*;
     use std::process;

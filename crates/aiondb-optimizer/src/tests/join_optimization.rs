@@ -382,10 +382,10 @@ fn assert_scalar_function_arg_ordinals(
     }
 }
 
-fn find_project_table_filter<'a>(
-    plan: &'a PhysicalPlan,
+fn find_project_table_filter(
+    plan: &PhysicalPlan,
     table_id: RelationId,
-) -> Option<&'a Option<TypedExpr>> {
+) -> Option<&Option<TypedExpr>> {
     match plan {
         PhysicalPlan::ProjectTable {
             table_id: candidate,
