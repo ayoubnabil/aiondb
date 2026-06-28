@@ -576,8 +576,12 @@ pub trait StorageDML: Send + Sync {
 
     /// Remove dead tuple versions from the given table. **Required.**
     ///
+    /// `txn` is the transaction running the VACUUM itself; implementations
+    /// must not let it pin dead versions (PostgreSQL likewise ignores the
+    /// vacuuming backend's own xid when computing the reclaim horizon).
+    ///
     /// Returns the number of dead versions removed.
-    fn vacuum_table(&self, table_id: RelationId) -> DbResult<u64>;
+    fn vacuum_table(&self, txn: TxnId, table_id: RelationId) -> DbResult<u64>;
 
     // ─── Optional methods (have default impls) ──────────────────
 

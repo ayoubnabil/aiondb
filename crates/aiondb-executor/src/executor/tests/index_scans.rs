@@ -279,7 +279,7 @@ impl StorageDML for MockStorageWithIndex {
         Ok(())
     }
 
-    fn vacuum_table(&self, _table_id: RelationId) -> DbResult<u64> {
+    fn vacuum_table(&self, _txn: TxnId, _table_id: RelationId) -> DbResult<u64> {
         Ok(0)
     }
 }
@@ -2014,11 +2014,11 @@ fn aggregate_group_by_single_column_uses_ordered_index_stream() {
 #[test]
 fn shortest_path_fallback_uses_endpoint_index_before_edge_table_scan() {
     use aiondb_catalog::{IndexKeyColumn, IndexKind, SortOrder};
+    use aiondb_plan::graph::CypherQueryPlan;
     use aiondb_plan::graph::{
         CypherMatchClause, CypherNodePattern, CypherPathFunction, CypherPattern,
         CypherPropertyExpr, CypherRelDirection, CypherRelPattern,
     };
-    use aiondb_plan::graph::CypherQueryPlan;
 
     let lit_int = |value: i32| TypedExpr::literal(Value::Int(value), DataType::Int, false);
 
@@ -2203,7 +2203,9 @@ fn shortest_path_fallback_uses_endpoint_index_before_edge_table_scan() {
         union: None,
     }));
 
-    let result = executor.execute(&plan, &ctx).expect("execute shortest path");
+    let result = executor
+        .execute(&plan, &ctx)
+        .expect("execute shortest path");
     match result {
         ExecutionResult::Query { rows, .. } => {
             assert_eq!(rows.len(), 1);
@@ -2217,7 +2219,8 @@ fn shortest_path_fallback_uses_endpoint_index_before_edge_table_scan() {
 }
 
 #[test]
-fn collect_adjacent_edges_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable() {
+fn collect_adjacent_edges_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable(
+) {
     use aiondb_catalog::{IndexKeyColumn, IndexKind, SortOrder};
 
     let (executor, catalog, storage) = make_executor_with_index_storage();
@@ -2323,7 +2326,8 @@ fn collect_adjacent_edges_uses_endpoint_index_before_edge_table_scan_when_native
 }
 
 #[test]
-fn adjacency_match_relationship_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable() {
+fn adjacency_match_relationship_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable(
+) {
     use std::sync::Arc;
 
     use aiondb_catalog::{IndexKeyColumn, IndexKind, SortOrder};
@@ -2484,7 +2488,8 @@ fn adjacency_match_relationship_uses_endpoint_index_before_edge_table_scan_when_
 }
 
 #[test]
-fn variable_length_relationship_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable() {
+fn variable_length_relationship_uses_endpoint_index_before_edge_table_scan_when_native_adjacency_is_unavailable(
+) {
     use std::sync::Arc;
 
     use aiondb_catalog::{IndexKeyColumn, IndexKind, SortOrder};
@@ -2625,14 +2630,7 @@ fn variable_length_relationship_uses_endpoint_index_before_edge_table_scan_when_
     );
 
     let rows = executor
-        .match_variable_length_relationship(
-            &ctx,
-            &current_node,
-            &[rel],
-            None,
-            vec![binding],
-            None,
-        )
+        .match_variable_length_relationship(&ctx, &current_node, &[rel], None, vec![binding], None)
         .expect("match variable-length relationship");
 
     assert_eq!(rows.len(), 1);

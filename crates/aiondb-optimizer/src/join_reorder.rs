@@ -155,11 +155,25 @@ pub(crate) fn try_reorder_joins(
     let mut join_predicate_infos: Vec<PredicateRelInfo> = Vec::new();
     for (predicate, info) in predicates.into_iter().zip(predicate_infos.into_iter()) {
         if let [relation_idx] = info.relation_refs.as_slice() {
-            let base_start = original_starts[*relation_idx];
-            base_predicates_by_relation[*relation_idx]
-                .push(predicate_pushdown::map_ordinals(predicate, |ordinal| {
-                    ordinal.saturating_sub(base_start)
-                }));
+            // Only bake a single-relation predicate into its relation when
+            // the relation can actually absorb a pushed-down filter. Virtual
+            // catalog relations are `ProjectValues` nodes without a filter
+            // slot; `push_into_child` returns them unchanged, silently
+            // dropping the predicate. Keep those as a residual filter on the
+            // rebuilt join root instead (still in the original ordinal
+            // space; it is remapped with the other outer expressions below).
+            if predicate_pushdown::can_push_into_child(&relations[*relation_idx]) {
+                let base_start = original_starts[*relation_idx];
+                base_predicates_by_relation[*relation_idx]
+                    .push(predicate_pushdown::map_ordinals(predicate, |ordinal| {
+                        ordinal.saturating_sub(base_start)
+                    }));
+            } else {
+                outer_filter = Some(match outer_filter.take() {
+                    Some(existing) => TypedExpr::logical_and(existing, predicate),
+                    None => predicate,
+                });
+            }
         } else {
             join_predicates.push(predicate);
             join_predicate_infos.push(info);

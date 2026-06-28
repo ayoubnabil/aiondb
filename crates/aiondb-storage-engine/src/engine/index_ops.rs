@@ -283,6 +283,40 @@ impl InMemoryStorage {
         Ok(prepared)
     }
 
+    /// Reject duplicate unique keys *within* a batch of prepared inserts.
+    ///
+    /// `prepare_base_index_inserts_preflight_unique` only checks each row
+    /// against committed state, so two rows in the same batch carrying the
+    /// same unique key pass preflight individually and the conflict would
+    /// only surface during apply - after earlier rows were already
+    /// committed, tripping the partial-apply fatal guard. Run this over the
+    /// whole batch before applying anything.
+    pub(super) fn preflight_batch_unique_conflicts(
+        state: &StorageState,
+        prepared_per_row: &[Vec<PreparedBaseIndexInsert>],
+    ) -> DbResult<()> {
+        let mut seen: BTreeSet<(IndexId, &super::btree::IndexKey)> = BTreeSet::new();
+        for prepared in prepared_per_row {
+            for entry in prepared {
+                let Some(index) = state.indexes.get(&entry.index_id) else {
+                    continue;
+                };
+                if !index.descriptor.unique {
+                    continue;
+                }
+                if super::btree::index_key_has_null(&entry.key)
+                    && !index.descriptor.nulls_not_distinct
+                {
+                    continue;
+                }
+                if !seen.insert((entry.index_id, &entry.key)) {
+                    return Err(unique_violation_error(index.descriptor.index_id));
+                }
+            }
+        }
+        Ok(())
+    }
+
     pub(super) fn preflight_base_index_entries_cached(
         &self,
         state: &StorageState,

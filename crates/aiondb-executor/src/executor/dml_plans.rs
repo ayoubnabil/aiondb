@@ -366,7 +366,10 @@ impl Executor {
                         let row = direct_rows
                             .pop()
                             .ok_or_else(|| DbError::internal("direct insert row missing"))?;
-                        match self.storage_dml.insert(direct_insert_txn_id, *table_id, row) {
+                        match self
+                            .storage_dml
+                            .insert(direct_insert_txn_id, *table_id, row)
+                        {
                             Ok(tuple_id) => {
                                 context.record_tuple_write(*table_id, tuple_id)?;
                                 inserted = 1;
@@ -1962,6 +1965,11 @@ impl Executor {
                     self.compile_compat_rls_policies(&table, CompatRlsAction::Update, context)?;
                 let storage_autocommit_update_safe = context.implicit_transaction
                     && context.isolation == aiondb_tx::IsolationLevel::ReadCommitted
+                    // The autocommit update writes the sentinel txn id 0 into
+                    // the dead version's xmax and the new version's xmin, so
+                    // every snapshot sees the new row. Only safe while no
+                    // concurrent transaction holds an older snapshot.
+                    && !context.other_transactions_active
                     && !has_returning
                     && from_table_ids.is_empty()
                     && !needs_compat_row

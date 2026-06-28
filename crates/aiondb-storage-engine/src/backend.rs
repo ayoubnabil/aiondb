@@ -1282,8 +1282,8 @@ impl StorageDML for StorageBackendHandle {
         self.inner().delete(txn, table_id, tuple_id)
     }
 
-    fn vacuum_table(&self, table_id: RelationId) -> DbResult<u64> {
-        self.inner().vacuum_table(table_id)
+    fn vacuum_table(&self, txn: TxnId, table_id: RelationId) -> DbResult<u64> {
+        self.inner().vacuum_table(txn, table_id)
     }
 
     fn vector_search(

@@ -1158,13 +1158,14 @@ impl Optimizer {
                         && project_source_outputs_are_passthrough(&outputs)
                         && predicate_pushdown::can_push_into_child(&source)
                     {
-                        let remapped_filter =
-                            predicate_pushdown::rewrite_project_source_refs(filter_expr, &outputs);
+                        // The ProjectSource filter is evaluated against source
+                        // rows (pre-projection), so it is already expressed in
+                        // the source's output ordinal space: push it down
+                        // unchanged. Remapping it through this node's own
+                        // `outputs` would treat it as an output-space
+                        // predicate and corrupt its column ordinals.
                         (
-                            Box::new(predicate_pushdown::push_into_child(
-                                *source,
-                                remapped_filter,
-                            )),
+                            Box::new(predicate_pushdown::push_into_child(*source, filter_expr)),
                             None,
                         )
                     } else {

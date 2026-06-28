@@ -1037,7 +1037,7 @@ impl StorageDML for MockStorage {
         Ok(())
     }
 
-    fn vacuum_table(&self, _table_id: RelationId) -> DbResult<u64> {
+    fn vacuum_table(&self, _txn: TxnId, _table_id: RelationId) -> DbResult<u64> {
         Ok(0)
     }
 

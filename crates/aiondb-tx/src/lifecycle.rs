@@ -17,6 +17,17 @@ pub trait TransactionLifecycle: Send + Sync {
     fn begin(&self, isolation: IsolationLevel) -> DbResult<ActiveTransaction>;
     fn commit(&self, txn: ActiveTransaction) -> DbResult<CommitResult>;
     fn rollback(&self, txn: ActiveTransaction) -> DbResult<()>;
+
+    /// Whether any transaction other than `txn` is currently active.
+    ///
+    /// MVCC-bypassing autocommit fast paths stamp their writes with the
+    /// sentinel txn id 0, which every snapshot considers committed. Such
+    /// writes are only safe when no concurrent transaction holds a snapshot
+    /// that must not observe them. The pessimistic default keeps custom
+    /// implementations correct (fast paths stay disabled).
+    fn has_active_transactions_excluding(&self, _txn: TxnId) -> bool {
+        true
+    }
 }
 
 #[derive(Debug)]
@@ -222,6 +233,11 @@ impl TransactionLifecycle for InMemoryTransactionManager {
         state.tracked_txns.remove(&txn.id);
         Self::prune_commit_caches(&mut state);
         Ok(())
+    }
+
+    fn has_active_transactions_excluding(&self, txn: TxnId) -> bool {
+        let state = self.state_guard();
+        state.active_txns.keys().any(|active| *active != txn)
     }
 }
 

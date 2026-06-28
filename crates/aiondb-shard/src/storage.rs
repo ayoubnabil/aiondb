@@ -651,15 +651,15 @@ impl<S: StorageDML + Send + Sync> StorageDML for ShardedStorage<S> {
         self.inner.delete(txn, phys_id, local_tid)
     }
 
-    fn vacuum_table(&self, table_id: RelationId) -> DbResult<u64> {
+    fn vacuum_table(&self, txn: TxnId, table_id: RelationId) -> DbResult<u64> {
         if let Some(info) = self.shard_info(table_id)? {
             let mut total = 0u64;
             for &phys_id in &info.physical_ids {
-                total += self.inner.vacuum_table(phys_id)?;
+                total += self.inner.vacuum_table(txn, phys_id)?;
             }
             Ok(total)
         } else {
-            self.inner.vacuum_table(table_id)
+            self.inner.vacuum_table(txn, table_id)
         }
     }
 
@@ -1350,7 +1350,7 @@ mod tests {
             Ok(())
         }
 
-        fn vacuum_table(&self, _table_id: RelationId) -> DbResult<u64> {
+        fn vacuum_table(&self, _txn: TxnId, _table_id: RelationId) -> DbResult<u64> {
             Ok(0)
         }
 

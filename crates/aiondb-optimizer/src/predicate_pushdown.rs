@@ -1364,6 +1364,15 @@ pub(crate) fn push_into_child(child: LogicalPlan, predicate: TypedExpr) -> Logic
             distinct,
             distinct_on,
         } => {
+            // The incoming predicate is expressed in this node's output
+            // space. The node's own `filter` runs against full table rows
+            // (pre-projection), so with an explicit projection the predicate
+            // must be rewritten through `outputs` back into table space.
+            let predicate = if outputs.is_empty() {
+                predicate
+            } else {
+                rewrite_project_source_refs(predicate, &outputs)
+            };
             let new_filter = match filter {
                 Some(existing) => Some(TypedExpr::logical_and(existing, predicate)),
                 None => Some(predicate),
@@ -1390,6 +1399,11 @@ pub(crate) fn push_into_child(child: LogicalPlan, predicate: TypedExpr) -> Logic
             distinct_on,
             row_lock,
         } => {
+            let predicate = if outputs.is_empty() {
+                predicate
+            } else {
+                rewrite_project_source_refs(predicate, &outputs)
+            };
             let new_filter = match filter {
                 Some(existing) => Some(TypedExpr::logical_and(existing, predicate)),
                 None => Some(predicate),

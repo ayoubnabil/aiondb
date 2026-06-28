@@ -1001,7 +1001,7 @@ fn explain_pushes_relational_filter_through_ordered_wrapper_side_of_hybrid_join_
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("Filter:") && line.contains("dsub.kind = 'runbook'")),
+            .any(|line| line.contains("Filter:") && line.contains("kind = 'runbook'")),
         "expected pushed relational filter on ordered docs scan, got {lines:?}"
     );
     assert!(

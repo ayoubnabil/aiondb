@@ -1043,8 +1043,14 @@ impl Engine {
                 if statement_requires_implicit_transaction(&statement) {
                     let active_txn =
                         self.with_session(session, |record| Ok(record.active_txn.is_some()))?;
-                    let storage_autocommit_candidate =
-                        !active_txn && insert_values_storage_autocommit_candidate(&statement);
+                    // See statement_exec: the autocommit sentinel (txn id 0)
+                    // is visible to every snapshot, so the fast path is only
+                    // safe when no other transaction is active.
+                    let storage_autocommit_candidate = !active_txn
+                        && insert_values_storage_autocommit_candidate(&statement)
+                        && !self
+                            .tx_manager
+                            .has_active_transactions_excluding(aiondb_core::TxnId::default());
                     storage_fast_path_enabled.set(storage_autocommit_candidate);
                     let include_catalog = active_txn
                         || (!storage_autocommit_candidate

@@ -1362,6 +1362,16 @@ impl StorageDML for InMemoryStorage {
             .ok_or_else(|| DbError::internal("table storage does not exist"))?;
         Self::validate_row_width(&descriptor, &row)?;
         let tuple_id = Self::next_reserved_tuple_id(&state, table_id)?;
+        // Publish the reservation to the shared allocator: concurrent
+        // autocommit inserts allocate straight from `next_tuple_id` and
+        // must never be handed this pending id (the colliding row would
+        // silently merge into the same tuple). Rolled-back ids are wasted,
+        // which is fine - tuple ids need not be dense.
+        if let Some(table) = state.tables.get_mut(&table_id) {
+            if tuple_id.get() >= table.next_tuple_id {
+                table.next_tuple_id = tuple_id.get() + 1;
+            }
+        }
         self.preflight_base_unique_index_entries(&state, table_id, &descriptor, tuple_id, &row)?;
         {
             let pending = state
@@ -1610,6 +1620,17 @@ impl StorageDML for InMemoryStorage {
         let descriptor = Self::effective_descriptor(&state, txn, table_id)
             .ok_or_else(|| DbError::internal("table storage does not exist"))?;
         let first_tuple_id = Self::next_reserved_tuple_id(&state, table_id)?.get();
+        // Publish the whole batch reservation to the shared allocator so
+        // concurrent autocommit inserts cannot collide with these pending
+        // ids (see the single-row insert path above).
+        let reserved_end = first_tuple_id
+            .checked_add(rows.len() as u64)
+            .ok_or_else(|| DbError::internal("tuple id overflow during batched insert"))?;
+        if let Some(table) = state.tables.get_mut(&table_id) {
+            if reserved_end > table.next_tuple_id {
+                table.next_tuple_id = reserved_end;
+            }
+        }
         let base_next_heap_position = state
             .tables
             .get(&table_id)
@@ -2792,9 +2813,19 @@ impl StorageDML for InMemoryStorage {
         Ok(())
     }
 
-    fn vacuum_table(&self, table_id: RelationId) -> DbResult<u64> {
+    fn vacuum_table(&self, txn: TxnId, table_id: RelationId) -> DbResult<u64> {
         let mut state = self.write_state()?;
-        let oldest_active_xmin = state.active_txns.keys().copied().min().unwrap_or_default();
+        // VACUUM's own transaction must not pin dead versions: without this
+        // exclusion the manual-VACUUM implicit txn always keeps the horizon
+        // above zero and autocommit-updated versions (xmax == 0) are never
+        // reclaimed.
+        let oldest_active_xmin = state
+            .active_txns
+            .keys()
+            .copied()
+            .filter(|active| *active != txn)
+            .min()
+            .unwrap_or_default();
         self.vacuum_table_with_index_rebuild_guard(&mut state, table_id, oldest_active_xmin)
     }
 
@@ -3326,25 +3357,36 @@ impl InMemoryStorage {
                     .allocate_tuple_id();
                 tuple_ids.push(tid);
             }
+            // Preflight every row (committed-state uniqueness and in-batch
+            // duplicates) BEFORE applying anything, mirroring the WAL path
+            // and the single-row insert. A conflict discovered mid-apply
+            // would otherwise leave earlier rows committed and trip the
+            // partial-apply fatal guard instead of returning a plain unique
+            // violation.
+            let mut prepared_per_row = Vec::with_capacity(rows.len());
+            for (tid, row) in tuple_ids.iter().copied().zip(rows.iter()) {
+                let prepared = self.prepare_base_index_inserts_preflight_unique(
+                    &state,
+                    table_id,
+                    &descriptor,
+                    tid,
+                    row,
+                )?;
+                prepared_per_row.push(prepared);
+            }
+            Self::preflight_batch_unique_conflicts(&state, &prepared_per_row)?;
             if let Err(error) = (|| -> DbResult<()> {
                 // No-WAL fast path: same consume-the-row reorder as the
                 // WAL path (`store_row_owned` after the row-reading
                 // appenders) so each value moves into the heap entry
                 // without a Vec / String clone. Mirrors PG's
                 // `heap_form_tuple` consume pattern.
-                for ((tuple_id, row), _) in tuple_ids
+                for ((tuple_id, row), prepared) in tuple_ids
                     .iter()
                     .copied()
                     .zip(rows.into_iter())
-                    .zip(0usize..)
+                    .zip(prepared_per_row.into_iter())
                 {
-                    let prepared = self.prepare_base_index_inserts_preflight_unique(
-                        &state,
-                        table_id,
-                        &descriptor,
-                        tuple_id,
-                        &row,
-                    )?;
                     self.append_disk_ordered_index_entries(
                         &state,
                         table_id,
@@ -3422,6 +3464,10 @@ impl InMemoryStorage {
                 )?;
                 prepared_per_row.push(prepared);
             }
+            // Per-row preflight only checks committed state; duplicates
+            // *within* this batch must also be rejected before the WAL
+            // records are written and rows start applying.
+            Self::preflight_batch_unique_conflicts(&state, &prepared_per_row)?;
             (descriptor, tuple_ids, prepared_per_row)
         };
 

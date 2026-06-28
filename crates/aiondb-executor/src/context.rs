@@ -201,6 +201,11 @@ pub struct ExecutionContext {
     pub isolation: IsolationLevel,
     pub implicit_transaction: bool,
     pub storage_autocommit_fast_path: bool,
+    /// Whether any transaction other than this statement's own is currently
+    /// active. Storage autocommit fast paths stamp writes with the sentinel
+    /// txn id 0 (visible to every snapshot), so they must stay disabled while
+    /// a concurrent transaction could observe them against its snapshot.
+    pub other_transactions_active: bool,
     pub snapshot: Snapshot,
     pub max_result_rows: u64,
     pub collect_row_limit: Option<u64>,
@@ -275,6 +280,7 @@ impl ExecutionContext {
             isolation,
             implicit_transaction: false,
             storage_autocommit_fast_path: false,
+            other_transactions_active: false,
             snapshot,
             max_result_rows,
             collect_row_limit,
@@ -345,6 +351,11 @@ impl ExecutionContext {
 
     pub fn with_storage_autocommit_fast_path(mut self, enabled: bool) -> Self {
         self.storage_autocommit_fast_path = enabled;
+        self
+    }
+
+    pub fn with_other_transactions_active(mut self, active: bool) -> Self {
+        self.other_transactions_active = active;
         self
     }
 
@@ -925,6 +936,7 @@ impl Default for ExecutionContext {
             isolation: IsolationLevel::ReadCommitted,
             implicit_transaction: false,
             storage_autocommit_fast_path: false,
+            other_transactions_active: false,
             snapshot: Snapshot::new(TxnId::default(), TxnId::default(), Vec::new()),
             max_result_rows: 10_000_000,
             collect_row_limit: None,

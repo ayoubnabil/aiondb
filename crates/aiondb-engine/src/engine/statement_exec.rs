@@ -589,6 +589,18 @@ impl Engine {
                 include_catalog_participant =
                     !super::statement_policy::statement_can_skip_catalog_txn_participant(statement);
                 include_storage_participant = true;
+                // The fast path stamps rows with the autocommit sentinel
+                // (txn id 0), which every snapshot treats as committed. A
+                // concurrent transaction that took its snapshot before this
+                // statement would see the write, breaking snapshot
+                // isolation/repeatable reads - fall back to a real txn id
+                // whenever any other transaction is active.
+                if self
+                    .tx_manager
+                    .has_active_transactions_excluding(TxnId::default())
+                {
+                    storage_autocommit_fast_path = false;
+                }
             } else {
                 include_catalog_participant =
                     !super::statement_policy::statement_can_skip_catalog_txn_participant(statement);
@@ -1519,13 +1531,12 @@ impl Engine {
                 graph_profile_actual_rows,
                 graph_profile_elapsed_nanos,
                 graph_profile_runtime_text,
-            ) =
-                self.execute_physical_plan_with_graph_profile(
-                    session,
-                    physical_plan.as_ref(),
-                    None,
-                    0,
-                )?;
+            ) = self.execute_physical_plan_with_graph_profile(
+                session,
+                physical_plan.as_ref(),
+                None,
+                0,
+            )?;
             Some(match result {
                 StatementResult::Query { rows, .. } => ExplainAnalyzeSummary::Query {
                     rows_returned: rows.len(),
@@ -1580,15 +1591,15 @@ impl Engine {
             nullable: false,
         }];
         let txn_id = self.current_txn_id(session).unwrap_or_default();
-        let graph_access_lines = self
-            .executor
-            .explain_physical_plan_graph_access_lines(
-                txn_id,
-                physical_plan.as_ref(),
-                analyze_summary.as_ref().map(|(_, rows, _, _)| rows),
-                analyze_summary.as_ref().map(|(_, _, nanos, _)| nanos),
-                analyze_summary.as_ref().map(|(_, _, _, runtime_text)| runtime_text),
-            );
+        let graph_access_lines = self.executor.explain_physical_plan_graph_access_lines(
+            txn_id,
+            physical_plan.as_ref(),
+            analyze_summary.as_ref().map(|(_, rows, _, _)| rows),
+            analyze_summary.as_ref().map(|(_, _, nanos, _)| nanos),
+            analyze_summary
+                .as_ref()
+                .map(|(_, _, _, runtime_text)| runtime_text),
+        );
         let rows = support::explain_result_rows_pg(
             physical_plan.as_ref(),
             analyze_summary.as_ref().map(|(summary, _, _, _)| summary),
@@ -2241,11 +2252,15 @@ impl Engine {
     )> {
         let prepared_context = self.prepare_execution_context(session, row_limit, row_offset)?;
         let result = self.execute_prepared_physical_plan(&prepared_context, physical_plan);
-        let graph_profile_actual_rows = prepared_context.context.snapshot_graph_profile_actual_rows()?;
-        let graph_profile_elapsed_nanos =
-            prepared_context.context.snapshot_graph_profile_elapsed_nanos()?;
-        let graph_profile_runtime_text =
-            prepared_context.context.snapshot_graph_profile_runtime_text()?;
+        let graph_profile_actual_rows = prepared_context
+            .context
+            .snapshot_graph_profile_actual_rows()?;
+        let graph_profile_elapsed_nanos = prepared_context
+            .context
+            .snapshot_graph_profile_elapsed_nanos()?;
+        let graph_profile_runtime_text = prepared_context
+            .context
+            .snapshot_graph_profile_runtime_text()?;
         let (statement_result, memory_used_bytes) =
             self.finish_statement_execution(prepared_context, result)?;
         Ok((
@@ -4078,6 +4093,7 @@ impl Engine {
             Some(self.runtime_config.storage.data_dir.clone()),
         )
         .with_implicit_transaction(implicit_transaction)
+        .with_other_transactions_active(self.tx_manager.has_active_transactions_excluding(txn_id))
         .with_sequence_session_state(sequence_state)
         .with_session_settings(session_settings)
         .with_session_setting_applier(session_setting_applier)

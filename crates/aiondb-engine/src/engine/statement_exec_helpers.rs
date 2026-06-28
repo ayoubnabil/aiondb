@@ -355,7 +355,10 @@ pub(in crate::engine) fn compare_distributed_sort_values(
     })
 }
 
-pub(in crate::engine) fn literal_limit_offset_u64(expr: &aiondb_plan::TypedExpr, clause: &str) -> DbResult<Option<u64>> {
+pub(in crate::engine) fn literal_limit_offset_u64(
+    expr: &aiondb_plan::TypedExpr,
+    clause: &str,
+) -> DbResult<Option<u64>> {
     match &expr.kind {
         TypedExprKind::Literal(Value::Int(value)) if *value >= 0 => {
             Ok(Some(u64::try_from(*value).map_err(|_| {
@@ -390,7 +393,10 @@ pub(in crate::engine) fn clamp_u64_to_len(value: u64, upper_bound: usize) -> usi
         .min(upper_bound)
 }
 
-pub(in crate::engine) fn command_rows_affected(result: ExecutionResult, source: &str) -> DbResult<u64> {
+pub(in crate::engine) fn command_rows_affected(
+    result: ExecutionResult,
+    source: &str,
+) -> DbResult<u64> {
     match result {
         ExecutionResult::Command { rows_affected, .. } => Ok(rows_affected),
         other => Err(DbError::internal(format!(
@@ -452,7 +458,9 @@ pub(in crate::engine) fn table_column_ordinal(
         })
 }
 
-pub(in crate::engine) fn compat_relation_runtime_width(table: &aiondb_catalog::TableDescriptor) -> usize {
+pub(in crate::engine) fn compat_relation_runtime_width(
+    table: &aiondb_catalog::TableDescriptor,
+) -> usize {
     const SYSTEM_COLUMNS: [&str; 7] = ["ctid", "tableoid", "xmin", "xmax", "cmin", "cmax", "oid"];
 
     table.columns.len()
@@ -737,14 +745,19 @@ pub(in crate::engine) fn merge_distributed_aggregate_output_state(
     }
 }
 
-pub(in crate::engine) fn finalize_distributed_aggregate_state(state: DistributedAggregateMergeState) -> DbResult<Value> {
+pub(in crate::engine) fn finalize_distributed_aggregate_state(
+    state: DistributedAggregateMergeState,
+) -> DbResult<Value> {
     match state {
         DistributedAggregateMergeState::Value(value) => Ok(value.unwrap_or(Value::Null)),
         DistributedAggregateMergeState::Avg { sum, count } => finalize_distributed_avg(sum, count),
     }
 }
 
-pub(in crate::engine) fn finalize_distributed_avg(sum: Option<Value>, count: i64) -> DbResult<Value> {
+pub(in crate::engine) fn finalize_distributed_avg(
+    sum: Option<Value>,
+    count: i64,
+) -> DbResult<Value> {
     if count <= 0 {
         return Ok(Value::Null);
     }
@@ -901,7 +914,10 @@ pub(in crate::engine) fn merge_distributed_scalar_aggregate_value(
     Ok(())
 }
 
-pub(in crate::engine) fn distributed_agg_add_value(current: Option<Value>, new_val: &Value) -> DbResult<Value> {
+pub(in crate::engine) fn distributed_agg_add_value(
+    current: Option<Value>,
+    new_val: &Value,
+) -> DbResult<Value> {
     match current {
         None => Ok(new_val.clone()),
         Some(cur) => match (&cur, new_val) {
@@ -986,7 +1002,9 @@ pub(in crate::engine) fn deadline_epoch_ms(deadline: Instant) -> u64 {
 /// reject "EXPLAIN cannot be used with statements of this kind". We
 /// emit the offending tag so callers / tests can match on it. Returns
 /// `None` for statements that EXPLAIN supports.
-pub(in crate::engine) fn explain_unsupported_inner_tag(statement: &Statement) -> Option<&'static str> {
+pub(in crate::engine) fn explain_unsupported_inner_tag(
+    statement: &Statement,
+) -> Option<&'static str> {
     match statement {
         Statement::Lock(_) => Some("LOCK"),
         Statement::Discard(_) => Some("DISCARD"),
@@ -1028,7 +1046,9 @@ fn cypher_clause_blocks_sql_fallback(clause: &aiondb_parser::cypher_ast::CypherC
             .patterns
             .iter()
             .any(cypher_pattern_blocks_sql_fallback),
-        CypherClause::Merge(merge_clause) => cypher_pattern_blocks_sql_fallback(&merge_clause.pattern),
+        CypherClause::Merge(merge_clause) => {
+            cypher_pattern_blocks_sql_fallback(&merge_clause.pattern)
+        }
         CypherClause::Call(call_clause) => call_clause
             .subquery
             .as_ref()
@@ -1046,7 +1066,9 @@ fn cypher_clause_blocks_sql_fallback(clause: &aiondb_parser::cypher_ast::CypherC
     }
 }
 
-fn cypher_pattern_blocks_sql_fallback(pattern: &aiondb_parser::cypher_ast::CypherPathPattern) -> bool {
+fn cypher_pattern_blocks_sql_fallback(
+    pattern: &aiondb_parser::cypher_ast::CypherPathPattern,
+) -> bool {
     pattern.path_function.is_some()
         || (pattern.path_variable.is_some()
             && pattern
@@ -1078,7 +1100,9 @@ pub(in crate::engine) fn insert_values_storage_autocommit_candidate(statement: &
     }
 }
 
-pub(in crate::engine) fn statement_needs_explicit_txn_participant_enrollment(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_needs_explicit_txn_participant_enrollment(
+    statement: &Statement,
+) -> bool {
     !matches!(
         statement,
         Statement::Begin { .. }
@@ -1140,7 +1164,9 @@ pub(in crate::engine) fn update_targets_pg_catalog_virtual_relation(statement: &
     )
 }
 
-pub(in crate::engine) fn statement_requires_implicit_transaction_for_ddl(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_requires_implicit_transaction_for_ddl(
+    statement: &Statement,
+) -> bool {
     matches!(
         statement,
         Statement::Analyze { .. }

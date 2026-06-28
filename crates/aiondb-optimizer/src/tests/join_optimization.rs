@@ -146,9 +146,21 @@ impl CatalogReader for MultiTableCatalog {
 /// Build a ProjectTable leaf with explicit output columns so the
 /// physical plan has a known width.
 fn make_scan_leaf(table_id: RelationId, col_names: &[&str]) -> LogicalPlan {
+    // Use real column references (not literal placeholders): pushdown now
+    // rewrites parent predicates through explicit `ProjectTable` outputs, so
+    // the fixture must describe the projection faithfully.
     let outputs = col_names
         .iter()
-        .map(|name| make_projection(name, DataType::Int))
+        .enumerate()
+        .map(|(ordinal, name)| ProjectionExpr {
+            field: ResultField {
+                name: (*name).to_owned(),
+                data_type: DataType::Int,
+                text_type_modifier: None,
+                nullable: false,
+            },
+            expr: TypedExpr::column_ref(*name, ordinal, DataType::Int, false),
+        })
         .collect();
     LogicalPlan::ProjectTable {
         table_id,

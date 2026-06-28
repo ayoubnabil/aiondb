@@ -91,7 +91,9 @@ fn metrics_dead_rows_decrease_after_vacuum() {
     let before = storage.metrics().expect("before vacuum");
     assert!(before.total_dead_row_count >= 1);
 
-    storage.vacuum_table(table_id).expect("vacuum");
+    storage
+        .vacuum_table(TxnId::default(), table_id)
+        .expect("vacuum");
 
     let after = storage.metrics().expect("after vacuum");
     assert_eq!(after.total_dead_row_count, 0);

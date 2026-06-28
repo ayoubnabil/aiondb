@@ -18,7 +18,7 @@ impl Executor {
             });
         }
         self.lock_table(context, table_id, LockMode::AccessExclusive)?;
-        let dead_removed = self.storage_dml.vacuum_table(table_id)?;
+        let dead_removed = self.storage_dml.vacuum_table(context.txn_id, table_id)?;
         Ok(ExecutionResult::Command {
             tag: "VACUUM".to_owned(),
             rows_affected: dead_removed,
