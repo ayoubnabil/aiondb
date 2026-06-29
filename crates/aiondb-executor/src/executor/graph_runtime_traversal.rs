@@ -411,12 +411,8 @@ impl Executor {
                 let source_ref = compat_row.values.get(projected_src_col_idx);
                 let target_ref = compat_row.values.get(projected_tgt_col_idx);
                 let adjacent = match direction {
-                    CypherRelDirection::Outgoing => {
-                        source_ref.is_some_and(|v| *v == *node_id)
-                    }
-                    CypherRelDirection::Incoming => {
-                        target_ref.is_some_and(|v| *v == *node_id)
-                    }
+                    CypherRelDirection::Outgoing => source_ref.is_some_and(|v| *v == *node_id),
+                    CypherRelDirection::Incoming => target_ref.is_some_and(|v| *v == *node_id),
                     CypherRelDirection::Both => {
                         source_ref.is_some_and(|v| *v == *node_id)
                             || target_ref.is_some_and(|v| *v == *node_id)
@@ -644,12 +640,8 @@ impl Executor {
                 let source_ref = compat_row.values.get(projected_src_col_idx);
                 let target_ref = compat_row.values.get(projected_tgt_col_idx);
                 let adjacent = match direction {
-                    CypherRelDirection::Outgoing => {
-                        source_ref.is_some_and(|v| *v == *node_id)
-                    }
-                    CypherRelDirection::Incoming => {
-                        target_ref.is_some_and(|v| *v == *node_id)
-                    }
+                    CypherRelDirection::Outgoing => source_ref.is_some_and(|v| *v == *node_id),
+                    CypherRelDirection::Incoming => target_ref.is_some_and(|v| *v == *node_id),
                     CypherRelDirection::Both => {
                         source_ref.is_some_and(|v| *v == *node_id)
                             || target_ref.is_some_and(|v| *v == *node_id)

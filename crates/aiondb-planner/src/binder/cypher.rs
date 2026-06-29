@@ -331,12 +331,12 @@ impl Binder {
                 CypherClause::Merge(m) => body.push(BoundCypherForeachOp::Merge(Box::new(
                     self.bind_cypher_merge(m, txn_id)?,
                 ))),
-                CypherClause::Delete(d) => body.push(BoundCypherForeachOp::Delete(
-                    BoundCypherDelete {
+                CypherClause::Delete(d) => {
+                    body.push(BoundCypherForeachOp::Delete(BoundCypherDelete {
                         detach: d.detach,
                         variables: d.variables.clone(),
-                    },
-                )),
+                    }))
+                }
                 CypherClause::Foreach(nested) => body.push(BoundCypherForeachOp::Foreach(
                     Box::new(self.bind_cypher_foreach(nested, txn_id)?),
                 )),

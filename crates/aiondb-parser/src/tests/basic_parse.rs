@@ -372,8 +372,8 @@ fn parses_explain_format_json_select() {
 
 #[test]
 fn parses_explain_analyze_format_json_select() {
-    let statement = parse_prepared_statement("EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 AS one")
-        .expect("parse");
+    let statement =
+        parse_prepared_statement("EXPLAIN (ANALYZE, FORMAT JSON) SELECT 1 AS one").expect("parse");
     let Statement::Explain {
         analyze,
         format_json,

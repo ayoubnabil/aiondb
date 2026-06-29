@@ -621,7 +621,9 @@ pub trait QueryEngine: Send + Sync {
             .iter()
             .find_map(|line| {
                 line.strip_prefix("Graph Summary JSON:")
-                    .and_then(|payload| serde_json::from_str::<serde_json::Value>(payload.trim()).ok())
+                    .and_then(|payload| {
+                        serde_json::from_str::<serde_json::Value>(payload.trim()).ok()
+                    })
             })
             .ok_or_else(|| {
                 DbError::internal("EXPLAIN output did not contain Graph Summary JSON payload")
@@ -656,8 +658,9 @@ pub trait QueryEngine: Send + Sync {
         let payload = lines
             .iter()
             .find_map(|line| {
-                line.strip_prefix("Graph Detail JSON:")
-                    .and_then(|payload| serde_json::from_str::<serde_json::Value>(payload.trim()).ok())
+                line.strip_prefix("Graph Detail JSON:").and_then(|payload| {
+                    serde_json::from_str::<serde_json::Value>(payload.trim()).ok()
+                })
             })
             .ok_or_else(|| {
                 DbError::internal("EXPLAIN output did not contain Graph Detail JSON payload")

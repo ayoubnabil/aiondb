@@ -225,8 +225,7 @@ impl Executor {
                         ));
                     }
                 };
-                let privilege_arg =
-                    self.privilege_name_from_arg("has_table_privilege", &arg2)?;
+                let privilege_arg = self.privilege_name_from_arg("has_table_privilege", &arg2)?;
                 (role_name, role_oid_missing, arg1, privilege_arg)
             }
             2 => {
@@ -777,7 +776,11 @@ impl Executor {
         Ok(Value::Int(i32::from(removed)))
     }
 
-    pub(in crate::executor) fn resolve_brin_index_oid(&self, value: &Value, context: &ExecutionContext) -> DbResult<i32> {
+    pub(in crate::executor) fn resolve_brin_index_oid(
+        &self,
+        value: &Value,
+        context: &ExecutionContext,
+    ) -> DbResult<i32> {
         match value {
             Value::Int(oid) => {
                 if self.find_index_by_oid(*oid, context)?.is_some() {
@@ -917,7 +920,11 @@ impl Executor {
         }
     }
 
-    pub(in crate::executor) fn role_name_from_priv_arg(&self, function_name: &str, value: &Value) -> DbResult<String> {
+    pub(in crate::executor) fn role_name_from_priv_arg(
+        &self,
+        function_name: &str,
+        value: &Value,
+    ) -> DbResult<String> {
         match value {
             Value::Text(text) => Ok(text.trim_matches('"').to_owned()),
             Value::Int(oid) => role_name_from_oid(*oid).ok_or_else(|| {
@@ -947,7 +954,11 @@ impl Executor {
         }
     }
 
-    pub(in crate::executor) fn privilege_name_from_arg(&self, function_name: &str, value: &Value) -> DbResult<String> {
+    pub(in crate::executor) fn privilege_name_from_arg(
+        &self,
+        function_name: &str,
+        value: &Value,
+    ) -> DbResult<String> {
         match value {
             Value::Text(text) => Ok(text.clone()),
             _ => Err(DbError::bind_error(
@@ -1184,7 +1195,11 @@ impl Executor {
         }
     }
 
-    pub(in crate::executor) fn role_exists(&self, role_name: &str, context: &ExecutionContext) -> DbResult<bool> {
+    pub(in crate::executor) fn role_exists(
+        &self,
+        role_name: &str,
+        context: &ExecutionContext,
+    ) -> DbResult<bool> {
         if role_name.eq_ignore_ascii_case("public") {
             return Ok(true);
         }
@@ -1266,7 +1281,11 @@ impl Executor {
         Ok(all)
     }
 
-    pub(in crate::executor) fn column_exists_in_table(&self, table: &TableDescriptor, column: &Value) -> bool {
+    pub(in crate::executor) fn column_exists_in_table(
+        &self,
+        table: &TableDescriptor,
+        column: &Value,
+    ) -> bool {
         match column {
             Value::Text(name) => table
                 .columns
@@ -2061,7 +2080,10 @@ impl Executor {
         Value::BigInt(u64_to_i64(context.txn_id.get()))
     }
 
-    pub(in crate::executor) fn resolve_current_xact_id_if_assigned(&self, context: &ExecutionContext) -> Value {
+    pub(in crate::executor) fn resolve_current_xact_id_if_assigned(
+        &self,
+        context: &ExecutionContext,
+    ) -> Value {
         if context.txn_id.get() == 0 {
             Value::BigInt(1)
         } else {

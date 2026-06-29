@@ -204,10 +204,8 @@ pub(crate) fn search_layer_interruptible_gpu(
     // `m = 16` plus a safety margin; the buffer still grows if a
     // future tuning pushes `m_max0` higher.
     const BATCH_BUFFER_CAPACITY: usize = 64;
-    let mut batch_pairs: Vec<(&HnswNode, TupleId)> =
-        Vec::with_capacity(BATCH_BUFFER_CAPACITY);
-    let mut batch_results: Vec<(TupleId, f32)> =
-        Vec::with_capacity(BATCH_BUFFER_CAPACITY);
+    let mut batch_pairs: Vec<(&HnswNode, TupleId)> = Vec::with_capacity(BATCH_BUFFER_CAPACITY);
+    let mut batch_results: Vec<(TupleId, f32)> = Vec::with_capacity(BATCH_BUFFER_CAPACITY);
 
     while let Some(std::cmp::Reverse(current)) = candidates.pop() {
         // If the closest candidate is farther than the farthest result, stop.

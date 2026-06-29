@@ -1205,8 +1205,7 @@ impl LogicalBuilder {
         catalog: &dyn CatalogReader,
         txn_id: TxnId,
     ) -> DbResult<TypedExpr> {
-        let lowered =
-            self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)?;
+        let lowered = self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)?;
         cypher_expr_to_typed(&lowered)
     }
 
@@ -1385,12 +1384,7 @@ impl LogicalBuilder {
                 filter: filter
                     .as_deref()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .transpose()?
                     .map(Box::new),
@@ -1558,46 +1552,26 @@ impl LogicalBuilder {
                 operand: operand
                     .as_deref()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .transpose()?
                     .map(Box::new),
                 conditions: conditions
                     .iter()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .collect::<DbResult<Vec<_>>>()?,
                 results: results
                     .iter()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .collect::<DbResult<Vec<_>>>()?,
                 else_result: else_result
                     .as_deref()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .transpose()?
                     .map(Box::new),
@@ -1607,12 +1581,7 @@ impl LogicalBuilder {
                 elements: elements
                     .iter()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .collect::<DbResult<Vec<_>>>()?,
                 span: *span,
@@ -1633,12 +1602,7 @@ impl LogicalBuilder {
                 partition_by: partition_by
                     .iter()
                     .map(|expr| {
-                        self.lower_cypher_exists_expr_in_scope(
-                            expr,
-                            outer_scope,
-                            catalog,
-                            txn_id,
-                        )
+                        self.lower_cypher_exists_expr_in_scope(expr, outer_scope, catalog, txn_id)
                     })
                     .collect::<DbResult<Vec<_>>>()?,
                 order_by: order_by.clone(),
@@ -1761,10 +1725,7 @@ impl LogicalBuilder {
                         .map(|item| {
                             let mut lowered = item.clone();
                             lowered.expr = self.lower_cypher_exists_expr_in_scope(
-                                &item.expr,
-                                &scope,
-                                catalog,
-                                txn_id,
+                                &item.expr, &scope, catalog, txn_id,
                             )?;
                             cypher_projection_expr(&lowered)
                         })
@@ -1775,10 +1736,7 @@ impl LogicalBuilder {
                         .map(|item| {
                             let mut lowered = item.clone();
                             lowered.expr = self.lower_cypher_exists_expr_in_scope(
-                                &item.expr,
-                                &scope,
-                                catalog,
-                                txn_id,
+                                &item.expr, &scope, catalog, txn_id,
                             )?;
                             cypher_sort_expr(&lowered)
                         })
@@ -1818,10 +1776,7 @@ impl LogicalBuilder {
                         .map(|item| {
                             let mut lowered = item.clone();
                             lowered.expr = self.lower_cypher_exists_expr_in_scope(
-                                &item.expr,
-                                &scope,
-                                catalog,
-                                txn_id,
+                                &item.expr, &scope, catalog, txn_id,
                             )?;
                             cypher_projection_expr(&lowered)
                         })
@@ -1875,7 +1830,9 @@ impl LogicalBuilder {
                         .items
                         .iter()
                         .map(|item| {
-                            item.alias.clone().unwrap_or_else(|| cypher_expr_alias(&item.expr))
+                            item.alias
+                                .clone()
+                                .unwrap_or_else(|| cypher_expr_alias(&item.expr))
                         })
                         .collect();
                 }

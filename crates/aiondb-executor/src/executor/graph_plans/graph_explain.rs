@@ -427,10 +427,8 @@ fn explain_cypher_pattern_pivot_competition(pattern: &CypherPattern) -> String {
     }
     scored.sort_by_key(|(idx, score)| (*score, *idx));
     let (winner_idx, winner_score) = scored[0];
-    let (runner_up_idx, runner_up_score) = scored
-        .get(1)
-        .copied()
-        .unwrap_or((winner_idx, winner_score));
+    let (runner_up_idx, runner_up_score) =
+        scored.get(1).copied().unwrap_or((winner_idx, winner_score));
     format!(
         "winner={winner_idx}:{winner_score},runner_up={runner_up_idx}:{runner_up_score},delta={}",
         runner_up_score.saturating_sub(winner_score)
@@ -581,7 +579,11 @@ fn explain_cypher_query_summary_line(query: &CypherQueryPlan) -> String {
         .iter()
         .filter(|op| matches!(op, CypherPipelineOp::Foreach(_)))
         .count();
-    let top_level_pattern_count: usize = query.matches.iter().map(|clause| clause.patterns.len()).sum();
+    let top_level_pattern_count: usize = query
+        .matches
+        .iter()
+        .map(|clause| clause.patterns.len())
+        .sum();
     let pipeline_pattern_count: usize = query
         .pipeline
         .iter()
@@ -751,34 +753,59 @@ fn explain_query_runtime_strategy(query: &CypherQueryPlan) -> (&'static str, &'s
         || query.skip.is_some()
         || query.union.is_some()
     {
-        return ("general_graph_runtime", "query_shape_not_fast_path_eligible");
+        return (
+            "general_graph_runtime",
+            "query_shape_not_fast_path_eligible",
+        );
     }
 
     let match_clause = match query.pipeline.as_slice() {
         [CypherPipelineOp::Match(match_clause)] => match_clause,
         [] if query.matches.len() == 1 => &query.matches[0],
-        _ => return ("general_graph_runtime", "query_shape_not_fast_path_eligible"),
+        _ => {
+            return (
+                "general_graph_runtime",
+                "query_shape_not_fast_path_eligible",
+            )
+        }
     };
     if match_clause.optional || match_clause.patterns.len() != 1 {
-        return ("general_graph_runtime", "query_shape_not_fast_path_eligible");
+        return (
+            "general_graph_runtime",
+            "query_shape_not_fast_path_eligible",
+        );
     }
 
     let pattern = &match_clause.patterns[0];
-    if pattern.path_function.is_some() || pattern.nodes.len() != 2 || pattern.relationships.len() != 1
+    if pattern.path_function.is_some()
+        || pattern.nodes.len() != 2
+        || pattern.relationships.len() != 1
     {
-        return ("general_graph_runtime", "query_shape_not_fast_path_eligible");
+        return (
+            "general_graph_runtime",
+            "query_shape_not_fast_path_eligible",
+        );
     }
 
     let left = &pattern.nodes[0];
     let right = &pattern.nodes[1];
     let rel = &pattern.relationships[0];
     let Some(left_variable) = left.variable.as_deref() else {
-        return ("general_graph_runtime", "query_shape_not_fast_path_eligible");
+        return (
+            "general_graph_runtime",
+            "query_shape_not_fast_path_eligible",
+        );
     };
     let Some(right_variable) = right.variable.as_deref() else {
-        return ("general_graph_runtime", "query_shape_not_fast_path_eligible");
+        return (
+            "general_graph_runtime",
+            "query_shape_not_fast_path_eligible",
+        );
     };
-    let return_name = query.returns.first().and_then(|projection| column_ref_name(&projection.expr));
+    let return_name = query
+        .returns
+        .first()
+        .and_then(|projection| column_ref_name(&projection.expr));
     let expected_right = format!("{right_variable}.id");
     let (target_node, target_variable) = match rel.direction {
         CypherRelDirection::Outgoing => (right, right_variable),
@@ -852,9 +879,13 @@ fn explain_query_runtime_strategy(query: &CypherQueryPlan) -> (&'static str, &'s
         && return_name == Some(expected_right.as_str())
     {
         if let Some(rel_variable) = rel.variable.as_deref() {
-            if match_clause.filter.as_ref().and_then(|filter| {
-                exact_named_column_literal_gt(filter, &format!("{rel_variable}.weight"))
-            }).is_some()
+            if match_clause
+                .filter
+                .as_ref()
+                .and_then(|filter| {
+                    exact_named_column_literal_gt(filter, &format!("{rel_variable}.weight"))
+                })
+                .is_some()
             {
                 return (
                     "fast_unanchored_edge_filter_limit",
@@ -909,9 +940,13 @@ fn explain_query_runtime_strategy(query: &CypherQueryPlan) -> (&'static str, &'s
         && rel.max_hops.is_none()
         && rel.properties.is_empty()
         && return_name == Some(expected_target.as_str())
-        && match_clause.filter.as_ref().and_then(|filter| {
-            exact_named_column_literal_gt(filter, &format!("{target_variable}.number"))
-        }).is_some()
+        && match_clause
+            .filter
+            .as_ref()
+            .and_then(|filter| {
+                exact_named_column_literal_gt(filter, &format!("{target_variable}.number"))
+            })
+            .is_some()
         && !node_has_filter_constraints(target_node)
     {
         return (
@@ -941,7 +976,10 @@ fn explain_query_runtime_strategy(query: &CypherQueryPlan) -> (&'static str, &'s
         && rel.max_hops.is_none()
         && rel.properties.is_empty()
         && return_name
-            .and_then(|name| name.strip_prefix(right_variable).and_then(|tail| tail.strip_prefix('.')))
+            .and_then(|name| {
+                name.strip_prefix(right_variable)
+                    .and_then(|tail| tail.strip_prefix('.'))
+            })
             .is_some()
     {
         return (
@@ -950,7 +988,10 @@ fn explain_query_runtime_strategy(query: &CypherQueryPlan) -> (&'static str, &'s
         );
     }
 
-    ("general_graph_runtime", "query_shape_not_fast_path_eligible")
+    (
+        "general_graph_runtime",
+        "query_shape_not_fast_path_eligible",
+    )
 }
 
 fn resolve_query_runtime_strategy(
@@ -1019,10 +1060,15 @@ fn explain_graph_drift_summary_line(
     for (clause_index, op) in query.pipeline.iter().enumerate() {
         if let CypherPipelineOp::Match(clause) = op {
             for (pattern_index, pattern) in clause.patterns.iter().enumerate() {
-                let estimated_rows =
-                    executor.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern).estimated_rows;
+                let estimated_rows = executor
+                    .describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern)
+                    .estimated_rows;
                 let actual_rows = actual_rows
-                    .get(&graph_access_profile_key("PipelineMatch", clause_index, pattern_index))
+                    .get(&graph_access_profile_key(
+                        "PipelineMatch",
+                        clause_index,
+                        pattern_index,
+                    ))
                     .copied();
                 if estimated_rows.is_some() && actual_rows.is_some() {
                     compared_patterns += 1;
@@ -1043,10 +1089,15 @@ fn explain_graph_drift_summary_line(
 
     for (clause_index, clause) in query.matches.iter().enumerate() {
         for (pattern_index, pattern) in clause.patterns.iter().enumerate() {
-            let estimated_rows =
-                executor.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern).estimated_rows;
+            let estimated_rows = executor
+                .describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern)
+                .estimated_rows;
             let actual_rows = actual_rows
-                .get(&graph_access_profile_key("Match", clause_index, pattern_index))
+                .get(&graph_access_profile_key(
+                    "Match",
+                    clause_index,
+                    pattern_index,
+                ))
                 .copied();
             if estimated_rows.is_some() && actual_rows.is_some() {
                 compared_patterns += 1;
@@ -1093,7 +1144,9 @@ pub(in crate::executor) fn explain_graph_drift_suggestion_line(
     }
 }
 
-pub(in crate::executor) fn explain_graph_plan_hint_line(high_warning_count: usize) -> Option<String> {
+pub(in crate::executor) fn explain_graph_plan_hint_line(
+    high_warning_count: usize,
+) -> Option<String> {
     if high_warning_count > 0 {
         Some(
             "Graph Plan Hint: seed/pivot choice is likely unstable; prefer reviewing graph statistics and adding selective property indexes before tuning query shape"
@@ -1142,7 +1195,8 @@ fn graph_pivot_summary_metrics(
                 if let Some(delta) = cypher_pattern_pivot_delta(pattern) {
                     if delta <= 1 {
                         fragile_pivots += 1;
-                        fragile_sites.push(format!("PipelineMatch{}.{}", clause_index, pattern_index));
+                        fragile_sites
+                            .push(format!("PipelineMatch{}.{}", clause_index, pattern_index));
                     }
                 }
                 let (pattern_runtime_strategy, _, _, _) = resolve_pattern_runtime_strategy(
@@ -1221,10 +1275,15 @@ fn graph_pivot_driver_metrics(
     let mut cbo_pivoted = 0usize;
     let mut heuristic_pivoted = 0usize;
 
-    for (clause_index, clause) in query.pipeline.iter().filter_map(|op| match op {
-        CypherPipelineOp::Match(clause) => Some(clause),
-        _ => None,
-    }).enumerate() {
+    for (clause_index, clause) in query
+        .pipeline
+        .iter()
+        .filter_map(|op| match op {
+            CypherPipelineOp::Match(clause) => Some(clause),
+            _ => None,
+        })
+        .enumerate()
+    {
         for (pattern_index, pattern) in clause.patterns.iter().enumerate() {
             if explain_cypher_pattern_runtime_pivot_index(executor, txn_id, pattern).is_none() {
                 continue;
@@ -1293,24 +1352,25 @@ fn graph_pivot_metric_sources(
     let mut selected_non_leftmost_source = "inferred";
     let mut pivot_driver_metrics_source = "inferred";
 
-    let mut consider_clause = |clause_label: &str, clause_index: usize, clause: &CypherMatchClause| {
-        for pattern_index in 0..clause.patterns.len() {
-            if runtime_text.contains_key(&graph_access_pattern_runtime_strategy_key(
-                clause_label,
-                clause_index,
-                pattern_index,
-            )) {
-                selected_non_leftmost_source = "observed";
+    let mut consider_clause =
+        |clause_label: &str, clause_index: usize, clause: &CypherMatchClause| {
+            for pattern_index in 0..clause.patterns.len() {
+                if runtime_text.contains_key(&graph_access_pattern_runtime_strategy_key(
+                    clause_label,
+                    clause_index,
+                    pattern_index,
+                )) {
+                    selected_non_leftmost_source = "observed";
+                }
+                if runtime_text.contains_key(&graph_access_pattern_pivot_driver_key(
+                    clause_label,
+                    clause_index,
+                    pattern_index,
+                )) {
+                    pivot_driver_metrics_source = "observed";
+                }
             }
-            if runtime_text.contains_key(&graph_access_pattern_pivot_driver_key(
-                clause_label,
-                clause_index,
-                pattern_index,
-            )) {
-                pivot_driver_metrics_source = "observed";
-            }
-        }
-    };
+        };
 
     for (clause_index, op) in query.pipeline.iter().enumerate() {
         if let CypherPipelineOp::Match(clause) = op {
@@ -1561,8 +1621,7 @@ fn graph_join_summary_metrics(query: &CypherQueryPlan) -> GraphJoinSummaryMetric
             } else {
                 correlated.split(',').count()
             };
-            max_correlated_vars_per_pattern =
-                max_correlated_vars_per_pattern.max(correlated_count);
+            max_correlated_vars_per_pattern = max_correlated_vars_per_pattern.max(correlated_count);
             if pattern_index > 0 && correlated_count > 0 {
                 clause_is_correlated_flag = true;
                 correlated_sites.push(format!("{clause_kind}{clause_index}.{pattern_index}"));
@@ -1903,10 +1962,7 @@ fn explain_graph_join_hint_line(query: &CypherQueryPlan) -> Option<String> {
     None
 }
 
-fn clause_is_correlated(
-    clause: &CypherMatchClause,
-    available_vars: &HashSet<String>,
-) -> bool {
+fn clause_is_correlated(clause: &CypherMatchClause, available_vars: &HashSet<String>) -> bool {
     let mut clause_available_vars = available_vars.clone();
     for (pattern_index, pattern) in clause.patterns.iter().enumerate() {
         if pattern_index > 0
@@ -1929,24 +1985,25 @@ fn clause_is_shared_anchor(clause: &CypherMatchClause) -> bool {
         .and_then(|pattern| pattern.nodes.first())
         .and_then(|node| node.variable.as_deref())
         .map(str::to_owned);
-    clause.patterns.iter().enumerate().all(|(pattern_index, pattern)| {
-        if pattern_index == 0 {
-            true
-        } else {
-            pattern
-                .nodes
-                .first()
-                .and_then(|node| node.variable.as_deref())
-                .map(str::to_owned)
-                == expected_anchor
-        }
-    })
+    clause
+        .patterns
+        .iter()
+        .enumerate()
+        .all(|(pattern_index, pattern)| {
+            if pattern_index == 0 {
+                true
+            } else {
+                pattern
+                    .nodes
+                    .first()
+                    .and_then(|node| node.variable.as_deref())
+                    .map(str::to_owned)
+                    == expected_anchor
+            }
+        })
 }
 
-fn explain_is_single_hop_star_pattern(
-    pattern: &CypherPattern,
-    anchor: &CypherNodePattern,
-) -> bool {
+fn explain_is_single_hop_star_pattern(pattern: &CypherPattern, anchor: &CypherNodePattern) -> bool {
     pattern.path_function.is_none()
         && pattern.path_variable.is_none()
         && pattern.nodes.len() == 2
@@ -1969,7 +2026,11 @@ fn explain_is_anchor_only_star_pattern(
 }
 
 fn clause_is_shared_anchor_star(clause: &CypherMatchClause) -> bool {
-    let Some(anchor) = clause.patterns.first().and_then(|pattern| pattern.nodes.first()) else {
+    let Some(anchor) = clause
+        .patterns
+        .first()
+        .and_then(|pattern| pattern.nodes.first())
+    else {
         return false;
     };
     !clause.optional
@@ -2025,7 +2086,10 @@ fn clause_runtime_strategy_blocker(clause: &CypherMatchClause) -> Option<&'stati
     if clause.patterns.len() < 2 {
         return Some("single_pattern_clause");
     }
-    let anchor = clause.patterns.first().and_then(|pattern| pattern.nodes.first())?;
+    let anchor = clause
+        .patterns
+        .first()
+        .and_then(|pattern| pattern.nodes.first())?;
     if !clause_is_shared_anchor(clause) {
         return Some("anchor_not_shared");
     }
@@ -2036,7 +2100,11 @@ fn clause_runtime_strategy_blocker(clause: &CypherMatchClause) -> Option<&'stati
     {
         return Some("path_binding_or_function_present");
     }
-    if clause.patterns.iter().any(|pattern| pattern.nodes.len() != 2) {
+    if clause
+        .patterns
+        .iter()
+        .any(|pattern| pattern.nodes.len() != 2)
+    {
         return Some("non_two_node_pattern_present");
     }
     if clause
@@ -2143,8 +2211,7 @@ fn resolve_pattern_runtime_strategy(
             clause_label,
             clause_index,
             pattern_index,
-        ))
-        {
+        )) {
             let reason = values
                 .get(&graph_access_pattern_runtime_reason_key(
                     clause_label,
@@ -2177,7 +2244,12 @@ fn resolve_clause_runtime_strategy(
 ) -> (String, String) {
     let inferred = clause_runtime_strategy(clause).to_owned();
     let observed = runtime_text
-        .and_then(|values| values.get(&graph_access_clause_runtime_strategy_key(clause_label, clause_index)))
+        .and_then(|values| {
+            values.get(&graph_access_clause_runtime_strategy_key(
+                clause_label,
+                clause_index,
+            ))
+        })
         .cloned();
     if let Some(observed) = observed {
         (observed, "observed".to_owned())
@@ -2193,9 +2265,10 @@ fn resolve_clause_runtime_reason(
     runtime_text: Option<&HashMap<String, String>>,
 ) -> (String, String) {
     if let Some(values) = runtime_text {
-        if let Some(reason) =
-            values.get(&graph_access_clause_runtime_reason_key(clause_label, clause_index))
-        {
+        if let Some(reason) = values.get(&graph_access_clause_runtime_reason_key(
+            clause_label,
+            clause_index,
+        )) {
             return (reason.clone(), "observed".to_owned());
         }
     }
@@ -2212,13 +2285,16 @@ fn resolve_clause_runtime_blocker(
     runtime_text: Option<&HashMap<String, String>>,
 ) -> (Option<String>, String) {
     if let Some(values) = runtime_text {
-        if let Some(blocker) =
-            values.get(&graph_access_clause_runtime_blocker_key(clause_label, clause_index))
-        {
+        if let Some(blocker) = values.get(&graph_access_clause_runtime_blocker_key(
+            clause_label,
+            clause_index,
+        )) {
             return (Some(blocker.clone()), "observed".to_owned());
         }
-        if values.contains_key(&graph_access_clause_runtime_strategy_key(clause_label, clause_index))
-        {
+        if values.contains_key(&graph_access_clause_runtime_strategy_key(
+            clause_label,
+            clause_index,
+        )) {
             return (None, "observed".to_owned());
         }
     }
@@ -2336,10 +2412,7 @@ fn explain_pattern_metrics(
             clause_input_rows,
         ),
         estimated_selectivity_value,
-        actual_selectivity_text: explain_selectivity_ratio(
-            actual_rows_value,
-            clause_input_rows,
-        ),
+        actual_selectivity_text: explain_selectivity_ratio(actual_rows_value, clause_input_rows),
         actual_selectivity_value,
         actual_time_ms_text: explain_elapsed_ms(actual_time_nanos),
         actual_time_ms_value,
@@ -2385,7 +2458,10 @@ fn join_risk_source_from_basis(basis: &str) -> &'static str {
     }
 }
 
-fn graph_join_fanout_severity(input_rows: Option<u64>, output_rows: Option<u64>) -> Option<&'static str> {
+fn graph_join_fanout_severity(
+    input_rows: Option<u64>,
+    output_rows: Option<u64>,
+) -> Option<&'static str> {
     let (input_rows, output_rows) = match (input_rows, output_rows) {
         (Some(input_rows), Some(output_rows)) if input_rows > 0 => {
             (input_rows as f64, output_rows as f64)
@@ -2485,9 +2561,7 @@ fn explain_graph_summary(
     let (severity, severity_reason) = if high_drift_patterns > 0
         || high_risk_clauses > 0
         || (pivot_summary.fragile_pivots > 0
-            && (drift_patterns > 0
-                || risky_clauses > 0
-                || join_metrics.correlated_non_shared > 0))
+            && (drift_patterns > 0 || risky_clauses > 0 || join_metrics.correlated_non_shared > 0))
     {
         (
             "risk",
@@ -2552,35 +2626,33 @@ fn graph_join_fanout_metrics(
     let mut max_fanout = 0.0f64;
     let mut available_vars = HashSet::new();
 
-    let mut scan_clause =
-        |clause_kind: &str, clause_index: usize, clause: &CypherMatchClause| {
-            let multi_pattern = clause.patterns.len() > 1;
-            let input_key = graph_access_clause_profile_input_key(clause_kind, clause_index);
-            let output_key = graph_access_clause_profile_output_key(clause_kind, clause_index);
-            let input_rows = actual_rows.get(&input_key).copied();
-            let output_rows = actual_rows.get(&output_key).copied();
-            if let (true, Some(input_raw), Some(output_raw)) =
-                (multi_pattern, input_rows, output_rows)
-            {
-                compared_clauses += 1;
-                let input = input_raw as f64;
-                let output = output_raw as f64;
-                if input > 0.0 {
-                    max_fanout = max_fanout.max(output / input);
-                }
-                match graph_join_fanout_severity(input_rows, output_rows) {
-                    Some("high") => {
-                        risky_clauses += 1;
-                        high_risk_clauses += 1;
-                    }
-                    Some(_) => risky_clauses += 1,
-                    None => {}
-                }
+    let mut scan_clause = |clause_kind: &str, clause_index: usize, clause: &CypherMatchClause| {
+        let multi_pattern = clause.patterns.len() > 1;
+        let input_key = graph_access_clause_profile_input_key(clause_kind, clause_index);
+        let output_key = graph_access_clause_profile_output_key(clause_kind, clause_index);
+        let input_rows = actual_rows.get(&input_key).copied();
+        let output_rows = actual_rows.get(&output_key).copied();
+        if let (true, Some(input_raw), Some(output_raw)) = (multi_pattern, input_rows, output_rows)
+        {
+            compared_clauses += 1;
+            let input = input_raw as f64;
+            let output = output_raw as f64;
+            if input > 0.0 {
+                max_fanout = max_fanout.max(output / input);
             }
-            for pattern in &clause.patterns {
-                available_vars.extend(collect_cypher_pattern_bound_vars(pattern));
+            match graph_join_fanout_severity(input_rows, output_rows) {
+                Some("high") => {
+                    risky_clauses += 1;
+                    high_risk_clauses += 1;
+                }
+                Some(_) => risky_clauses += 1,
+                None => {}
             }
-        };
+        }
+        for pattern in &clause.patterns {
+            available_vars.extend(collect_cypher_pattern_bound_vars(pattern));
+        }
+    };
 
     for (clause_index, op) in query.pipeline.iter().enumerate() {
         if let CypherPipelineOp::Match(clause) = op {
@@ -2599,15 +2671,21 @@ fn graph_join_fanout_metrics(
     }
 }
 
-fn estimated_clause_fanout(clause: &CypherMatchClause, txn_id: TxnId, executor: &Executor) -> Option<f64> {
-    let input_rows = clause
-        .patterns
-        .first()
-        .and_then(|pattern| executor.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern).estimated_rows)?;
-    let output_rows = clause
-        .patterns
-        .last()
-        .and_then(|pattern| executor.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern).estimated_rows)?;
+fn estimated_clause_fanout(
+    clause: &CypherMatchClause,
+    txn_id: TxnId,
+    executor: &Executor,
+) -> Option<f64> {
+    let input_rows = clause.patterns.first().and_then(|pattern| {
+        executor
+            .describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern)
+            .estimated_rows
+    })?;
+    let output_rows = clause.patterns.last().and_then(|pattern| {
+        executor
+            .describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern)
+            .estimated_rows
+    })?;
     if input_rows == 0 {
         return None;
     }
@@ -2760,9 +2838,7 @@ fn build_graph_summary_json_payload_from_summary(
     })
 }
 
-fn explain_graph_summary_metrics_line(
-    summary: &GraphSummaryExplain,
-) -> String {
+fn explain_graph_summary_metrics_line(summary: &GraphSummaryExplain) -> String {
     let max_fanout = if let Some(max_fanout) = summary.max_fanout {
         format!("{max_fanout:.3}")
     } else {
@@ -2821,7 +2897,10 @@ fn elapsed_ms_value(nanos: Option<u64>) -> Option<f64> {
     nanos.map(|value| (value as f64) / 1_000_000.0)
 }
 
-fn estimate_error_ratio_value(estimated_rows: Option<u64>, actual_rows: Option<u64>) -> Option<f64> {
+fn estimate_error_ratio_value(
+    estimated_rows: Option<u64>,
+    actual_rows: Option<u64>,
+) -> Option<f64> {
     let estimated_rows = estimated_rows? as f64;
     let actual_rows = actual_rows? as f64;
     if actual_rows <= 0.0 {
@@ -3018,7 +3097,9 @@ impl Executor {
                 row_store_only_edges = row_store_only_edges.saturating_add(1);
                 continue;
             };
-            if self.storage_dml.adjacency_index_available(context.txn_id, table_id)
+            if self
+                .storage_dml
+                .adjacency_index_available(context.txn_id, table_id)
                 && self
                     .resolve_edge_endpoint_columns_for_rel(
                         context,
@@ -3030,7 +3111,11 @@ impl Executor {
                 native_edges = native_edges.saturating_add(1);
             } else {
                 let indexed = self
-                    .resolve_edge_endpoint_columns_for_rel(context, table_id, rel.rel_type.as_deref())
+                    .resolve_edge_endpoint_columns_for_rel(
+                        context,
+                        table_id,
+                        rel.rel_type.as_deref(),
+                    )
                     .ok()
                     .and_then(|((src_col_idx, tgt_col_idx), _)| {
                         self.endpoint_indexes_for_direction(
@@ -3050,7 +3135,11 @@ impl Executor {
                     row_store_only_edges = row_store_only_edges.saturating_add(1);
                 }
             }
-            if let Some(stats) = self.catalog_reader.get_statistics(context.txn_id, table_id).ok().flatten()
+            if let Some(stats) = self
+                .catalog_reader
+                .get_statistics(context.txn_id, table_id)
+                .ok()
+                .flatten()
             {
                 estimated_rows = estimated_rows.saturating_add(stats.row_count);
             }
@@ -3234,12 +3323,8 @@ impl Executor {
             {
                 lines.push(join_fanout_summary);
             }
-            let (summary, warning_count, high_warning_count) = explain_graph_drift_summary_line(
-                txn_id,
-                self,
-                query,
-                actual_rows,
-            );
+            let (summary, warning_count, high_warning_count) =
+                explain_graph_drift_summary_line(txn_id, self, query, actual_rows);
             lines.push(summary);
             if let Some(suggestion) =
                 explain_graph_drift_suggestion_line(warning_count, high_warning_count)
@@ -3281,8 +3366,11 @@ impl Executor {
         for (clause_index, op) in query.pipeline.iter().enumerate() {
             if let CypherPipelineOp::Match(clause) = op {
                 let actual_input_rows_value = actual_rows.and_then(|rows| {
-                    rows.get(&graph_access_clause_profile_input_key("PipelineMatch", clause_index))
-                        .copied()
+                    rows.get(&graph_access_clause_profile_input_key(
+                        "PipelineMatch",
+                        clause_index,
+                    ))
+                    .copied()
                 });
                 let actual_output_rows_value = actual_rows.and_then(|rows| {
                     rows.get(&graph_access_clause_profile_output_key(
@@ -3298,12 +3386,16 @@ impl Executor {
                 let actual_selectivity =
                     explain_selectivity_ratio(actual_output_rows_value, actual_input_rows_value);
                 let actual_time_ms = explain_elapsed_ms(elapsed_nanos.and_then(|times| {
-                    times.get(&graph_access_clause_profile_time_key("PipelineMatch", clause_index))
+                    times
+                        .get(&graph_access_clause_profile_time_key(
+                            "PipelineMatch",
+                            clause_index,
+                        ))
                         .copied()
                 }));
-            let clause_runtime =
-                explain_clause_runtime("PipelineMatch", clause_index, clause, runtime_text);
-            lines.push(format!(
+                let clause_runtime =
+                    explain_clause_runtime("PipelineMatch", clause_index, clause, runtime_text);
+                lines.push(format!(
                 "Graph Clause [{} {}]: actual_input_rows={}, actual_output_rows={}, actual_selectivity={}, actual_time_ms={}, optional={}, patterns={}, runtime_strategy={}, runtime_strategy_reason={}, runtime_strategy_reason_source={}, runtime_strategy_blocker={}, runtime_strategy_blocker_source={}, runtime_strategy_source={}",
                 "PipelineMatch",
                 clause_index,
@@ -3359,12 +3451,13 @@ impl Executor {
                         actual_rows_value,
                         actual_input_rows_value,
                         elapsed_nanos.and_then(|times| {
-                            times.get(&graph_access_pattern_profile_time_key(
-                                "PipelineMatch",
-                                clause_index,
-                                pattern_index,
-                            ))
-                            .copied()
+                            times
+                                .get(&graph_access_pattern_profile_time_key(
+                                    "PipelineMatch",
+                                    clause_index,
+                                    pattern_index,
+                                ))
+                                .copied()
                         }),
                     );
                     let pattern_runtime = explain_pattern_runtime(
@@ -3433,8 +3526,7 @@ impl Executor {
                     if let Some(severity) = graph_estimate_warning_severity(
                         pattern_metrics.estimated_rows_value,
                         pattern_metrics.actual_rows_value,
-                    )
-                    {
+                    ) {
                         lines.push(format!(
                             "Graph Warning [{} {} pattern {}]: severity={}, issue=estimate_drift, estimated_rows={}, actual_rows={}, estimate_error_ratio={}",
                             "PipelineMatch",
@@ -3460,10 +3552,20 @@ impl Executor {
         }
         for (clause_index, clause) in query.matches.iter().enumerate() {
             let actual_input_rows_value = actual_rows
-                .and_then(|rows| rows.get(&graph_access_clause_profile_input_key("Match", clause_index)))
+                .and_then(|rows| {
+                    rows.get(&graph_access_clause_profile_input_key(
+                        "Match",
+                        clause_index,
+                    ))
+                })
                 .copied();
             let actual_output_rows_value = actual_rows
-                .and_then(|rows| rows.get(&graph_access_clause_profile_output_key("Match", clause_index)))
+                .and_then(|rows| {
+                    rows.get(&graph_access_clause_profile_output_key(
+                        "Match",
+                        clause_index,
+                    ))
+                })
                 .copied();
             let actual_input_rows = actual_input_rows_value
                 .map_or_else(|| "unknown".to_owned(), |rows| rows.to_string());
@@ -3472,7 +3574,8 @@ impl Executor {
             let actual_selectivity =
                 explain_selectivity_ratio(actual_output_rows_value, actual_input_rows_value);
             let actual_time_ms = explain_elapsed_ms(elapsed_nanos.and_then(|times| {
-                times.get(&graph_access_clause_profile_time_key("Match", clause_index))
+                times
+                    .get(&graph_access_clause_profile_time_key("Match", clause_index))
                     .copied()
             }));
             let clause_runtime =
@@ -3521,7 +3624,11 @@ impl Executor {
                 let plan = self.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern);
                 let actual_rows_value = actual_rows
                     .and_then(|rows| {
-                        rows.get(&graph_access_profile_key("Match", clause_index, pattern_index))
+                        rows.get(&graph_access_profile_key(
+                            "Match",
+                            clause_index,
+                            pattern_index,
+                        ))
                     })
                     .copied();
                 let pattern_metrics = explain_pattern_metrics(
@@ -3529,12 +3636,13 @@ impl Executor {
                     actual_rows_value,
                     actual_input_rows_value,
                     elapsed_nanos.and_then(|times| {
-                        times.get(&graph_access_pattern_profile_time_key(
-                            "Match",
-                            clause_index,
-                            pattern_index,
-                        ))
-                        .copied()
+                        times
+                            .get(&graph_access_pattern_profile_time_key(
+                                "Match",
+                                clause_index,
+                                pattern_index,
+                            ))
+                            .copied()
                     }),
                 );
                 let pattern_runtime = explain_pattern_runtime(
@@ -3602,8 +3710,7 @@ impl Executor {
                 if let Some(severity) = graph_estimate_warning_severity(
                     pattern_metrics.estimated_rows_value,
                     pattern_metrics.actual_rows_value,
-                )
-                {
+                ) {
                     lines.push(format!(
                         "Graph Warning [{} {} pattern {}]: severity={}, issue=estimate_drift, estimated_rows={}, actual_rows={}, estimate_error_ratio={}",
                         "Match",
@@ -3656,13 +3763,16 @@ impl Executor {
                                clause_index: usize,
                                clause: &CypherMatchClause,
                                available_vars: &mut HashSet<String>| {
-            let clause_runtime =
-                explain_clause_runtime(kind, clause_index, clause, runtime_text);
+            let clause_runtime = explain_clause_runtime(kind, clause_index, clause, runtime_text);
             let actual_input_rows = actual_rows
-                .and_then(|rows| rows.get(&graph_access_clause_profile_input_key(kind, clause_index)))
+                .and_then(|rows| {
+                    rows.get(&graph_access_clause_profile_input_key(kind, clause_index))
+                })
                 .copied();
             let actual_output_rows = actual_rows
-                .and_then(|rows| rows.get(&graph_access_clause_profile_output_key(kind, clause_index)))
+                .and_then(|rows| {
+                    rows.get(&graph_access_clause_profile_output_key(kind, clause_index))
+                })
                 .copied();
             let actual_selectivity = ratio_value(actual_output_rows, actual_input_rows);
             let actual_time_ms = elapsed_ms_value(elapsed_nanos.and_then(|times| {
@@ -3701,7 +3811,9 @@ impl Executor {
             for (pattern_index, pattern) in clause.patterns.iter().enumerate() {
                 let plan = self.describe_cypher_pattern_graph_plan_for_txn(txn_id, pattern);
                 let actual_pattern_rows = actual_rows
-                    .and_then(|rows| rows.get(&graph_access_profile_key(kind, clause_index, pattern_index)))
+                    .and_then(|rows| {
+                        rows.get(&graph_access_profile_key(kind, clause_index, pattern_index))
+                    })
                     .copied();
                 let pattern_metrics = explain_pattern_metrics(
                     plan.estimated_rows,
@@ -3709,7 +3821,11 @@ impl Executor {
                     actual_input_rows,
                     elapsed_nanos.and_then(|times| {
                         times
-                            .get(&graph_access_pattern_profile_time_key(kind, clause_index, pattern_index))
+                            .get(&graph_access_pattern_profile_time_key(
+                                kind,
+                                clause_index,
+                                pattern_index,
+                            ))
                             .copied()
                     }),
                 );
@@ -3836,15 +3952,13 @@ impl Executor {
         ) {
             match plan {
                 aiondb_plan::PhysicalPlan::CypherQuery(query) => {
-                    lines.extend(
-                        executor.explain_cypher_query_graph_access_lines(
-                            txn_id,
-                            query.as_ref(),
-                            actual_rows,
-                            elapsed_nanos,
-                            runtime_text,
-                        ),
-                    );
+                    lines.extend(executor.explain_cypher_query_graph_access_lines(
+                        txn_id,
+                        query.as_ref(),
+                        actual_rows,
+                        elapsed_nanos,
+                        runtime_text,
+                    ));
                 }
                 aiondb_plan::PhysicalPlan::ProjectSource { source, .. }
                 | aiondb_plan::PhysicalPlan::AggregateSource { source, .. }

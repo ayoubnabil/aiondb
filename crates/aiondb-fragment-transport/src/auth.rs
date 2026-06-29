@@ -200,9 +200,7 @@ mod tests {
     #[test]
     fn v2_06_require_production_strength_rejects_short_token() {
         assert!(AuthToken::new("").require_production_strength().is_err());
-        assert!(AuthToken::new("a")
-            .require_production_strength()
-            .is_err());
+        assert!(AuthToken::new("a").require_production_strength().is_err());
         // 31 bytes — one shy of the floor.
         assert!(AuthToken::new("a".repeat(MIN_AUTH_TOKEN_BYTES - 1))
             .require_production_strength()

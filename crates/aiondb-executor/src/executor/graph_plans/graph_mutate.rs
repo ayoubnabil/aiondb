@@ -18,7 +18,6 @@ pub(in crate::executor) fn compare_cypher_sort_keys(
     Ok(Ordering::Equal)
 }
 
-
 impl Executor {
     // -----------------------------------------------------------------------
     // CREATE
@@ -1355,15 +1354,14 @@ impl Executor {
                             for (i, (a, b)) in a_keys.iter().zip(b_keys.iter()).enumerate() {
                                 let descending = order_by.get(i).is_some_and(|o| o.descending);
                                 let nulls_first = order_by.get(i).and_then(|o| o.nulls_first);
-                                let cmp =
-                                    match compare_sort_values(a, b, descending, nulls_first) {
-                                        Ok(cmp) => cmp,
-                                        Err(e) => {
-                                            failed.set(true);
-                                            *error.borrow_mut() = Some(e);
-                                            return Ordering::Equal;
-                                        }
-                                    };
+                                let cmp = match compare_sort_values(a, b, descending, nulls_first) {
+                                    Ok(cmp) => cmp,
+                                    Err(e) => {
+                                        failed.set(true);
+                                        *error.borrow_mut() = Some(e);
+                                        return Ordering::Equal;
+                                    }
+                                };
                                 if cmp != Ordering::Equal {
                                     return cmp;
                                 }
@@ -1915,9 +1913,10 @@ impl Executor {
                         .cloned();
                 }
                 if let Some(id_column) = column_names.first() {
-                    let has_id_constraint = node.properties.iter().any(|property| {
-                        property.key.eq_ignore_ascii_case(id_column)
-                    });
+                    let has_id_constraint = node
+                        .properties
+                        .iter()
+                        .any(|property| property.key.eq_ignore_ascii_case(id_column));
                     if !has_id_constraint {
                         node.properties.push(CypherPropertyExpr {
                             key: id_column.clone(),

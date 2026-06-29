@@ -588,7 +588,6 @@ fn explain_match_reports_fast_unanchored_edge_eq_filter_limit_runtime_for_both()
     );
 }
 
-
 #[test]
 fn explain_match_reports_fast_unanchored_one_hop_limit_runtime() {
     let engine = EngineBuilder::for_testing().build().unwrap();
@@ -932,15 +931,15 @@ fn explain_analyze_match_includes_graph_actual_rows() {
     );
     assert!(
         lines.iter().any(|line| {
-            line.contains("Graph Drift Summary:")
-                && line.contains("source=observed")
+            line.contains("Graph Drift Summary:") && line.contains("source=observed")
         }),
         "explain analyze lines: {lines:?}"
     );
     assert!(
         lines.iter().any(|line| {
             line.contains("Graph Detail JSON:")
-                && line.contains("\"summary\":{\"query_runtime_strategy\":\"general_graph_runtime\"")
+                && line
+                    .contains("\"summary\":{\"query_runtime_strategy\":\"general_graph_runtime\"")
                 && line.contains("\"query_runtime_source\":\"observed\"")
                 && line.contains("\"severity\":\"watch\"")
                 && line.contains("\"clauses\":[{\"kind\":\"PipelineMatch\"")
@@ -1016,7 +1015,10 @@ fn query_engine_explain_graph_json_helpers_return_structured_payloads() {
     assert_eq!(detail_json["summary"]["row_fallback_patterns"], 1);
     assert_eq!(detail_json["summary"]["row_store_traversal_patterns"], 0);
     assert_eq!(detail_json["clauses"][0]["kind"], "PipelineMatch");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["actual_rows"], 1);
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["actual_rows"],
+        1
+    );
 }
 
 #[test]
@@ -1048,7 +1050,10 @@ fn query_engine_explain_graph_json_helpers_surface_cbo_selected_seed_end_to_end(
         )
         .expect("detail json");
 
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["seed_mode"], "indexed");
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["seed_mode"],
+        "indexed"
+    );
     assert_eq!(
         detail_json["clauses"][0]["pattern_details"][0]["seed_mode_source"],
         "inferred"
@@ -1147,24 +1152,24 @@ fn explain_format_json_returns_single_json_payload_row() {
     assert_eq!(payload["graph_summary"]["traversal_store_source"], 1);
     assert_eq!(payload["graph_detail"]["summary"]["severity"], "watch");
     assert_eq!(payload["graph_detail"]["summary"]["row_store_source"], 0);
-    assert_eq!(payload["graph_detail"]["summary"]["traversal_store_source"], 1);
-    assert_eq!(payload["graph_detail"]["clauses"][0]["kind"], "PipelineMatch");
-    assert!(
-        payload["query_plan_lines"]
-            .as_array()
-            .is_some_and(|lines| !lines.is_empty())
+    assert_eq!(
+        payload["graph_detail"]["summary"]["traversal_store_source"],
+        1
     );
-    assert!(
-        payload["graph_lines"]
-            .as_array()
-            .is_some_and(|lines| !lines.is_empty())
+    assert_eq!(
+        payload["graph_detail"]["clauses"][0]["kind"],
+        "PipelineMatch"
     );
+    assert!(payload["query_plan_lines"]
+        .as_array()
+        .is_some_and(|lines| !lines.is_empty()));
+    assert!(payload["graph_lines"]
+        .as_array()
+        .is_some_and(|lines| !lines.is_empty()));
     assert_eq!(payload["plan_overview"]["root_kind"], "Cypher Query");
-    assert!(
-        payload["plan_overview"]["graph_line_count"]
-            .as_u64()
-            .is_some_and(|count| count > 0)
-    );
+    assert!(payload["plan_overview"]["graph_line_count"]
+        .as_u64()
+        .is_some_and(|count| count > 0));
     assert!(payload["execution_summary"]["kind"].is_null());
 }
 
@@ -1203,10 +1208,19 @@ fn explain_analyze_format_json_returns_actual_graph_metrics() {
     assert_eq!(payload["format_kind"], "aiondb.explain_json");
     assert_eq!(payload["graph_summary"]["severity"], "watch");
     assert_eq!(payload["graph_summary"]["drift_metrics_source"], "observed");
-    assert_eq!(payload["graph_summary"]["join_risk_metrics_source"], "observed");
+    assert_eq!(
+        payload["graph_summary"]["join_risk_metrics_source"],
+        "observed"
+    );
     assert_eq!(payload["graph_detail"]["summary"]["severity"], "watch");
-    assert_eq!(payload["graph_detail"]["summary"]["drift_metrics_source"], "observed");
-    assert_eq!(payload["graph_detail"]["summary"]["join_risk_metrics_source"], "observed");
+    assert_eq!(
+        payload["graph_detail"]["summary"]["drift_metrics_source"],
+        "observed"
+    );
+    assert_eq!(
+        payload["graph_detail"]["summary"]["join_risk_metrics_source"],
+        "observed"
+    );
     assert_eq!(
         payload["graph_detail"]["clauses"][0]["actual_input_rows"],
         1
@@ -1222,11 +1236,9 @@ fn explain_analyze_format_json_returns_actual_graph_metrics() {
     assert_eq!(payload["plan_overview"]["root_kind"], "Cypher Query");
     assert_eq!(payload["execution_summary"]["kind"], "Query");
     assert_eq!(payload["execution_summary"]["rows_returned"], 1);
-    assert!(
-        payload["execution_summary"]["memory_used_bytes"]
-            .as_u64()
-            .is_some()
-    );
+    assert!(payload["execution_summary"]["memory_used_bytes"]
+        .as_u64()
+        .is_some());
 }
 
 #[test]
@@ -1566,7 +1578,10 @@ fn explain_graph_procedure_includes_projection_lines() {
     assert_eq!(summary_json["row_fallback_procedures"], 1);
     assert_eq!(summary_json["weighted_projection_procedures"], 0);
     assert_eq!(detail_json["summary"]["total_procedures"], 1);
-    assert_eq!(detail_json["summary"]["procedure_projection_store_source"], 1);
+    assert_eq!(
+        detail_json["summary"]["procedure_projection_store_source"],
+        1
+    );
     assert_eq!(detail_json["summary"]["row_fallback_procedures"], 1);
     assert_eq!(detail_json["summary"]["weighted_projection_procedures"], 0);
 }
@@ -2925,7 +2940,9 @@ fn cypher_nested_foreach_updates_each_matched_row_once() {
         "MATCH (n:Person) RETURN n.name ORDER BY n.name",
     );
     assert_eq!(
-        rows.into_iter().map(|row| row.values[0].clone()).collect::<Vec<_>>(),
+        rows.into_iter()
+            .map(|row| row.values[0].clone())
+            .collect::<Vec<_>>(),
         vec![
             Value::Text("nested".to_owned()),
             Value::Text("nested".to_owned()),

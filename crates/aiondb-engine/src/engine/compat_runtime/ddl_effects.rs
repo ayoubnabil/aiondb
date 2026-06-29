@@ -36,7 +36,10 @@ impl Engine {
     /// `true` when no roles are registered yet so single-tenant tests boot
     /// without role rows aren't blocked from running superuser-only DDL.
     #[allow(dead_code)]
-    pub(in crate::engine) fn compat_session_is_superuser(&self, session: &SessionHandle) -> DbResult<bool> {
+    pub(in crate::engine) fn compat_session_is_superuser(
+        &self,
+        session: &SessionHandle,
+    ) -> DbResult<bool> {
         let identity = self.with_session(session, |record| {
             Ok(super::session_vars::session_identity_for_record(record))
         })?;

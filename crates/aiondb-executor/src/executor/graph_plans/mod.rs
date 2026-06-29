@@ -20,13 +20,13 @@ mod graph_format;
 mod graph_pipeline;
 mod graph_predicates;
 
-pub(in crate::executor) use graph_mutate::compare_cypher_sort_keys;
-use graph_mutate::dedup_rows_by_values;
 pub(super) use graph_format::format_cypher_property_value;
 use graph_format::{
-    format_cypher_bound_edge_literal, format_cypher_path_literal,
-    format_cypher_path_value_literal, format_cypher_property_bag, is_cypher_system_column,
+    format_cypher_bound_edge_literal, format_cypher_path_literal, format_cypher_path_value_literal,
+    format_cypher_property_bag, is_cypher_system_column,
 };
+pub(in crate::executor) use graph_mutate::compare_cypher_sort_keys;
+use graph_mutate::dedup_rows_by_values;
 // Re-exported for `crate::executor::graph_plans::*` path consumers. The only
 // callers today live in `#[cfg(test)]` graph tests, so the re-export is unused
 // in non-test builds — allow that rather than narrow the crate-internal surface.

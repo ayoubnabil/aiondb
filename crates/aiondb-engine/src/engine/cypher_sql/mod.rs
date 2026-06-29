@@ -228,10 +228,9 @@ mod tests {
         let err = translate("MATCH (n) RETURN [(n)-[:KNOWS]->(m) | m.name] AS friends")
             .expect_err("pattern comprehension must not silently translate through SQL fallback");
         assert!(matches!(err, CypherTranslateError::Unsupported(_)));
-        assert!(
-            err.to_string()
-                .contains("Cypher pattern comprehensions are not supported by the SQL fallback path")
-        );
+        assert!(err
+            .to_string()
+            .contains("Cypher pattern comprehensions are not supported by the SQL fallback path"));
     }
 
     // ── RETURN-only (pure expressions) ──────────────────────────────

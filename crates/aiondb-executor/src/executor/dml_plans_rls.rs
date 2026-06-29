@@ -8,7 +8,10 @@
 use super::*;
 
 impl Executor {
-    pub(in crate::executor) fn compat_row_security_setting_enabled(&self, context: &ExecutionContext) -> DbResult<bool> {
+    pub(in crate::executor) fn compat_row_security_setting_enabled(
+        &self,
+        context: &ExecutionContext,
+    ) -> DbResult<bool> {
         let Some(value) = context.resolve_session_setting("row_security") else {
             // PostgreSQL defaults to ON.
             return Ok(true);
@@ -28,7 +31,10 @@ impl Executor {
         }
     }
 
-    pub(in crate::executor) fn compat_query_affected_by_rls_error(&self, table: &TableDescriptor) -> DbError {
+    pub(in crate::executor) fn compat_query_affected_by_rls_error(
+        &self,
+        table: &TableDescriptor,
+    ) -> DbError {
         DbError::insufficient_privilege(format!(
             "query would be affected by row-level security policy for table \"{}\"",
             table.name.object_name()

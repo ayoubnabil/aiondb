@@ -78,7 +78,10 @@ impl InMemoryStorage {
     /// Log a set of WAL records for an autocommit operation.
     /// Single-row DML uses compact autocommit records; other operations are
     /// wrapped in `BeginTxn` + records + `CommitTxn` and flushed.
-    pub(crate) fn log_wal_autocommit(&self, records: &[aiondb_wal::WalRecord]) -> DbResult<Option<Lsn>> {
+    pub(crate) fn log_wal_autocommit(
+        &self,
+        records: &[aiondb_wal::WalRecord],
+    ) -> DbResult<Option<Lsn>> {
         self.clear_index_count_caches();
         if let Some(wal) = &self.wal {
             let auto_txn = wal.next_auto_txn_id();
@@ -140,7 +143,10 @@ impl InMemoryStorage {
 
     /// Log one owned autocommit DML record without the extra clone required
     /// by the slice-based remapping path.
-    pub(crate) fn log_wal_autocommit_dml_owned(&self, record: aiondb_wal::WalRecord) -> DbResult<Option<Lsn>> {
+    pub(crate) fn log_wal_autocommit_dml_owned(
+        &self,
+        record: aiondb_wal::WalRecord,
+    ) -> DbResult<Option<Lsn>> {
         self.clear_index_count_caches();
         let Some(wal) = &self.wal else {
             return Ok(None);
@@ -206,7 +212,10 @@ impl InMemoryStorage {
         txn == TxnId::default()
     }
 
-    pub(crate) fn validate_row_width(descriptor: &TableStorageDescriptor, row: &Row) -> DbResult<()> {
+    pub(crate) fn validate_row_width(
+        descriptor: &TableStorageDescriptor,
+        row: &Row,
+    ) -> DbResult<()> {
         let expected = descriptor.columns.len();
         if row.len() != expected {
             return Err(DbError::internal(format!(
@@ -217,14 +226,21 @@ impl InMemoryStorage {
         Ok(())
     }
 
-    pub(crate) fn active_txn_mut(state: &mut StorageState, txn: TxnId) -> DbResult<&mut PendingTransaction> {
+    pub(crate) fn active_txn_mut(
+        state: &mut StorageState,
+        txn: TxnId,
+    ) -> DbResult<&mut PendingTransaction> {
         state
             .active_txns
             .get_mut(&txn)
             .ok_or_else(|| DbError::internal("transaction is not active in storage"))
     }
 
-    pub(crate) fn table_view(state: &StorageState, txn: TxnId, table_id: RelationId) -> Option<TableView<'_>> {
+    pub(crate) fn table_view(
+        state: &StorageState,
+        txn: TxnId,
+        table_id: RelationId,
+    ) -> Option<TableView<'_>> {
         let pending = state.active_txns.get(&txn);
         if let Some(pending) = pending {
             if pending.dropped_tables.contains(&table_id) {
@@ -256,7 +272,10 @@ impl InMemoryStorage {
         }
     }
 
-    pub(crate) fn next_reserved_tuple_id(state: &StorageState, table_id: RelationId) -> DbResult<TupleId> {
+    pub(crate) fn next_reserved_tuple_id(
+        state: &StorageState,
+        table_id: RelationId,
+    ) -> DbResult<TupleId> {
         let next_base_tuple_id = state
             .tables
             .get(&table_id)
@@ -509,7 +528,10 @@ impl InMemoryStorage {
         }
     }
 
-    pub(crate) fn hydrate_paged_persisted_state(&self, mut persisted: StorageState) -> DbResult<StorageState> {
+    pub(crate) fn hydrate_paged_persisted_state(
+        &self,
+        mut persisted: StorageState,
+    ) -> DbResult<StorageState> {
         let Some(paged_tables) = &self.paged_tables else {
             return Ok(persisted);
         };
@@ -543,7 +565,10 @@ impl InMemoryStorage {
         Ok(persisted)
     }
 
-    pub(crate) fn clone_hydrated_persisted_state(&self, state: &StorageState) -> DbResult<StorageState> {
+    pub(crate) fn clone_hydrated_persisted_state(
+        &self,
+        state: &StorageState,
+    ) -> DbResult<StorageState> {
         self.hydrate_paged_persisted_state(state.clone())
     }
 
@@ -1567,7 +1592,11 @@ impl InMemoryStorage {
         Ok(dead_count)
     }
 
-    pub(crate) fn maybe_autovacuum_tables(&self, state: &mut StorageState, changed_tables: &[RelationId]) {
+    pub(crate) fn maybe_autovacuum_tables(
+        &self,
+        state: &mut StorageState,
+        changed_tables: &[RelationId],
+    ) {
         // Compute the oldest snapshot boundary across all active transactions.
         // Versions deleted by transactions at or above this horizon may still
         // be visible to running snapshots and must be retained.

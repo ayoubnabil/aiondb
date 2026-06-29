@@ -51,7 +51,10 @@ pub(in crate::engine) fn extract_option_numeric_literal(sql: &str, key: &str) ->
     Some(sql[value_start..cursor].trim().to_owned())
 }
 
-pub(in crate::engine) fn validate_brin_bloom_index_options(statement: &Statement, sql: &str) -> DbResult<()> {
+pub(in crate::engine) fn validate_brin_bloom_index_options(
+    statement: &Statement,
+    sql: &str,
+) -> DbResult<()> {
     let Statement::CreateIndex(create_index) = statement else {
         return Ok(());
     };
@@ -408,7 +411,9 @@ pub(in crate::engine) fn can_reuse_cached_plan_fingerprint(statement: &Statement
         && !super::statement_policy::statement_requires_acl_normalization(statement)
 }
 
-pub(in crate::engine) fn parser_expr_strip_casts(expr: &aiondb_parser::Expr) -> &aiondb_parser::Expr {
+pub(in crate::engine) fn parser_expr_strip_casts(
+    expr: &aiondb_parser::Expr,
+) -> &aiondb_parser::Expr {
     let mut current = expr;
     while let aiondb_parser::Expr::Cast { expr, .. } = current {
         current = expr;
@@ -449,7 +454,9 @@ pub(in crate::engine) fn parser_object_name_single_part_matches(
     name.parts.len() == 1 && name.parts[0].eq_ignore_ascii_case(expected)
 }
 
-pub(in crate::engine) fn parser_expr_is_insert_fast_path_stable_value(expr: &aiondb_parser::Expr) -> bool {
+pub(in crate::engine) fn parser_expr_is_insert_fast_path_stable_value(
+    expr: &aiondb_parser::Expr,
+) -> bool {
     match parser_expr_strip_casts(expr) {
         aiondb_parser::Expr::Identifier(name) => {
             parser_object_name_single_part_matches(name, "current_timestamp")
@@ -497,7 +504,9 @@ pub(in crate::engine) fn parser_binary_op_is_arith(op: aiondb_parser::BinaryOper
     )
 }
 
-pub(in crate::engine) fn statement_matches_parameterized_select_eq_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_parameterized_select_eq_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Select(select) = statement else {
         return false;
     };
@@ -551,7 +560,9 @@ pub(in crate::engine) fn statement_matches_parameterized_select_eq_rewrite(state
     parser_expr_is_identifier(non_param_expr)
 }
 
-pub(in crate::engine) fn statement_matches_parameterized_update_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_parameterized_update_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Update(update) = statement else {
         return false;
     };
@@ -611,7 +622,9 @@ pub(in crate::engine) fn statement_matches_parameterized_update_rewrite(statemen
     parser_expr_is_identifier(non_param_expr)
 }
 
-pub(in crate::engine) fn statement_matches_parameterized_delete_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_parameterized_delete_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Delete(delete) = statement else {
         return false;
     };
@@ -644,7 +657,9 @@ pub(in crate::engine) fn statement_matches_parameterized_delete_rewrite(statemen
     parser_expr_is_identifier(non_param_expr)
 }
 
-pub(in crate::engine) fn statement_matches_parameterized_insert_values_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_parameterized_insert_values_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Insert(insert) = statement else {
         return false;
     };
@@ -711,7 +726,9 @@ pub(in crate::engine) fn parameterized_insert_values_bound_literals(
     Some(literals)
 }
 
-pub(in crate::engine) fn statement_matches_literal_select_eq_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_literal_select_eq_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Select(select) = statement else {
         return false;
     };
@@ -755,7 +772,9 @@ pub(in crate::engine) fn parser_binary_op_is_comparison(op: aiondb_parser::Binar
     )
 }
 
-pub(in crate::engine) fn selection_matches_literal_select_rewrite(selection: &aiondb_parser::Expr) -> bool {
+pub(in crate::engine) fn selection_matches_literal_select_rewrite(
+    selection: &aiondb_parser::Expr,
+) -> bool {
     let selection = parser_expr_strip_casts(selection);
     let aiondb_parser::Expr::BinaryOp {
         left, op, right, ..
@@ -878,7 +897,9 @@ pub(in crate::engine) fn statement_matches_literal_delete_rewrite(statement: &St
     parser_expr_is_identifier(non_literal_expr)
 }
 
-pub(in crate::engine) fn statement_matches_literal_insert_values_rewrite(statement: &Statement) -> bool {
+pub(in crate::engine) fn statement_matches_literal_insert_values_rewrite(
+    statement: &Statement,
+) -> bool {
     let Statement::Insert(insert) = statement else {
         return false;
     };
@@ -897,7 +918,9 @@ pub(in crate::engine) fn statement_matches_literal_insert_values_rewrite(stateme
         })
 }
 
-pub(in crate::engine) fn canonicalize_literal(literal: &aiondb_parser::Literal) -> aiondb_parser::Literal {
+pub(in crate::engine) fn canonicalize_literal(
+    literal: &aiondb_parser::Literal,
+) -> aiondb_parser::Literal {
     match literal {
         aiondb_parser::Literal::Integer(_) => aiondb_parser::Literal::Integer(0),
         aiondb_parser::Literal::NumericLit(_) => aiondb_parser::Literal::NumericLit("0".to_owned()),
@@ -907,7 +930,9 @@ pub(in crate::engine) fn canonicalize_literal(literal: &aiondb_parser::Literal) 
     }
 }
 
-pub(in crate::engine) fn canonicalize_literal_side(expr: &aiondb_parser::Expr) -> Option<aiondb_parser::Expr> {
+pub(in crate::engine) fn canonicalize_literal_side(
+    expr: &aiondb_parser::Expr,
+) -> Option<aiondb_parser::Expr> {
     match expr {
         aiondb_parser::Expr::Literal(literal, span) => Some(aiondb_parser::Expr::Literal(
             canonicalize_literal(literal),
@@ -926,7 +951,9 @@ pub(in crate::engine) fn canonicalize_literal_side(expr: &aiondb_parser::Expr) -
     }
 }
 
-pub(in crate::engine) fn canonicalize_select_filter_literals(expr: &mut aiondb_parser::Expr) -> Option<()> {
+pub(in crate::engine) fn canonicalize_select_filter_literals(
+    expr: &mut aiondb_parser::Expr,
+) -> Option<()> {
     let aiondb_parser::Expr::BinaryOp {
         left, op, right, ..
     } = expr
@@ -954,7 +981,9 @@ pub(in crate::engine) fn canonicalize_select_filter_literals(expr: &mut aiondb_p
     Some(())
 }
 
-pub(in crate::engine) fn canonicalize_assignment_binary_literal(expr: &mut aiondb_parser::Expr) -> Option<()> {
+pub(in crate::engine) fn canonicalize_assignment_binary_literal(
+    expr: &mut aiondb_parser::Expr,
+) -> Option<()> {
     let aiondb_parser::Expr::BinaryOp {
         left, op, right, ..
     } = expr
@@ -1117,7 +1146,9 @@ pub(in crate::engine) fn can_use_parameterized_plan_literal_rewrite(statement: &
         || statement_matches_parameterized_insert_values_rewrite(statement)
 }
 
-pub(in crate::engine) fn multi_statement_batch_uses_single_implicit_txn(statements: &[Statement]) -> bool {
+pub(in crate::engine) fn multi_statement_batch_uses_single_implicit_txn(
+    statements: &[Statement],
+) -> bool {
     statements.len() > 1
         && statements
             .iter()
@@ -1154,7 +1185,10 @@ pub(in crate::engine) fn parameterized_eq_bind_param_index(statement: &Statement
     parser_expr_parameter_index(left).or_else(|| parser_expr_parameter_index(right))
 }
 
-pub(in crate::engine) fn prepared_statement_needs_sql_at_execute(statement: &Statement, statement_sql: &str) -> bool {
+pub(in crate::engine) fn prepared_statement_needs_sql_at_execute(
+    statement: &Statement,
+    statement_sql: &str,
+) -> bool {
     super::compat::statement_tracks_compat_types(statement)
         || super::compat::statement_uses_compat_command_hooks_with_sql(statement, statement_sql)
         || super::compat::statement_is_planner_pg_object_command(statement)
@@ -1209,7 +1243,9 @@ pub(in crate::engine) fn is_notice_free_expr(expr: &aiondb_parser::Expr) -> bool
     }
 }
 
-pub(in crate::engine) fn select_statement_is_notice_free(select: &aiondb_parser::SelectStatement) -> bool {
+pub(in crate::engine) fn select_statement_is_notice_free(
+    select: &aiondb_parser::SelectStatement,
+) -> bool {
     if !select.ctes.is_empty()
         || !select.joins.is_empty()
         || !select.group_by.is_empty()
@@ -1281,7 +1317,9 @@ pub(in crate::engine) fn cached_plan_fingerprints_for_entry(
 // helper instead of keeping a local copy.
 pub(in crate::engine) use super::compat::router_helpers::sql_contains_ascii_case_insensitive;
 
-pub(in crate::engine) fn parse_sql_with_single_statement_fast_path(sql: &str) -> DbResult<Vec<Statement>> {
+pub(in crate::engine) fn parse_sql_with_single_statement_fast_path(
+    sql: &str,
+) -> DbResult<Vec<Statement>> {
     let trimmed = sql.trim_end();
     let candidate = trimmed
         .strip_suffix(';')
@@ -1394,7 +1432,11 @@ pub(in crate::engine) fn literal_shape_is_constant_select(trimmed_sql: &str) -> 
     lower.starts_with("select") && !lower.split_ascii_whitespace().any(|word| word == "from")
 }
 
-pub(in crate::engine) fn push_literal_shape_param(out: &mut String, params: &mut Vec<Value>, value: Value) -> Option<()> {
+pub(in crate::engine) fn push_literal_shape_param(
+    out: &mut String,
+    params: &mut Vec<Value>,
+    value: Value,
+) -> Option<()> {
     if params.len() >= 128 {
         return None;
     }
@@ -1404,7 +1446,10 @@ pub(in crate::engine) fn push_literal_shape_param(out: &mut String, params: &mut
     Some(())
 }
 
-pub(in crate::engine) fn parse_single_quoted_literal(sql: &str, start: usize) -> Option<(String, usize)> {
+pub(in crate::engine) fn parse_single_quoted_literal(
+    sql: &str,
+    start: usize,
+) -> Option<(String, usize)> {
     let bytes = sql.as_bytes();
     let mut index = start + 1;
     let mut text = String::new();
@@ -1424,7 +1469,11 @@ pub(in crate::engine) fn parse_single_quoted_literal(sql: &str, start: usize) ->
     None
 }
 
-pub(in crate::engine) fn copy_double_quoted_identifier(sql: &str, start: usize, out: &mut String) -> Option<usize> {
+pub(in crate::engine) fn copy_double_quoted_identifier(
+    sql: &str,
+    start: usize,
+    out: &mut String,
+) -> Option<usize> {
     let bytes = sql.as_bytes();
     let mut index = start + 1;
     out.push('"');
@@ -1504,7 +1553,10 @@ pub(in crate::engine) fn parameterized_literal_fast_path_enabled() -> bool {
     })
 }
 
-pub(in crate::engine) fn prepared_select_result_cache_sql_eligible(sql: &str, statement: &Statement) -> bool {
+pub(in crate::engine) fn prepared_select_result_cache_sql_eligible(
+    sql: &str,
+    statement: &Statement,
+) -> bool {
     if !matches!(statement, Statement::Select(_)) {
         return false;
     }

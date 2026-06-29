@@ -1,6 +1,6 @@
+use super::api::QuerySimpleSql;
 use crate::prepared::StatementResult;
 use crate::session::SessionHandle;
-use super::api::QuerySimpleSql;
 
 pub(in crate::engine) fn first_uint_after(haystack: &str, marker: &str) -> Option<i64> {
     haystack
@@ -446,8 +446,7 @@ mod tests {
                 "Graph Summary JSON: {\"severity\":\"watch\",\"fragile_pivots\":1}".to_owned(),
             )])],
         };
-        let payload =
-            extract_graph_summary_json_from_statement_result(&result).expect("payload");
+        let payload = extract_graph_summary_json_from_statement_result(&result).expect("payload");
         assert_eq!(payload["severity"], "watch");
         assert_eq!(payload["fragile_pivots"], 1);
     }
@@ -460,8 +459,7 @@ mod tests {
                 "Graph Detail JSON: {\"summary\":{\"severity\":\"ok\"},\"clauses\":[]}".to_owned(),
             )])],
         };
-        let payload =
-            extract_graph_detail_json_from_statement_result(&result).expect("payload");
+        let payload = extract_graph_detail_json_from_statement_result(&result).expect("payload");
         assert_eq!(payload["summary"]["severity"], "ok");
         assert_eq!(payload["clauses"].as_array().map(|v| v.len()), Some(0));
     }
@@ -469,14 +467,13 @@ mod tests {
     #[test]
     fn explain_query_rows_to_json_embeds_graph_payloads() {
         let rows = vec![
-            aiondb_core::Row::new(vec![aiondb_core::Value::Text(
-                "Cypher Query".to_owned(),
-            )]),
+            aiondb_core::Row::new(vec![aiondb_core::Value::Text("Cypher Query".to_owned())]),
             aiondb_core::Row::new(vec![aiondb_core::Value::Text(
                 "Graph Summary JSON: {\"severity\":\"watch\"}".to_owned(),
             )]),
             aiondb_core::Row::new(vec![aiondb_core::Value::Text(
-                "Graph Detail JSON: {\"summary\":{\"severity\":\"watch\"},\"clauses\":[]}".to_owned(),
+                "Graph Detail JSON: {\"summary\":{\"severity\":\"watch\"},\"clauses\":[]}"
+                    .to_owned(),
             )]),
             aiondb_core::Row::new(vec![aiondb_core::Value::Text(
                 "Execution: Query".to_owned(),
@@ -491,16 +488,31 @@ mod tests {
         let payload = explain_query_rows_to_json(&rows);
         assert_eq!(payload["schema_version"], 1);
         assert_eq!(payload["format_kind"], "aiondb.explain_json");
-        assert_eq!(payload["query_plan_lines"].as_array().map(|v| v.len()), Some(6));
+        assert_eq!(
+            payload["query_plan_lines"].as_array().map(|v| v.len()),
+            Some(6)
+        );
         assert_eq!(payload["plan_lines"].as_array().map(|v| v.len()), Some(4));
-        assert_eq!(payload["structural_plan_lines"].as_array().map(|v| v.len()), Some(1));
+        assert_eq!(
+            payload["structural_plan_lines"].as_array().map(|v| v.len()),
+            Some(1)
+        );
         assert_eq!(payload["graph_lines"].as_array().map(|v| v.len()), Some(2));
         assert_eq!(payload["plan_overview"]["root_line"], "Cypher Query");
         assert_eq!(payload["plan_overview"]["root_kind"], "Cypher Query");
-        assert_eq!(payload["plan_overview"]["primary_operator_line"], "Cypher Query");
-        assert_eq!(payload["plan_overview"]["primary_operator_kind"], "Cypher Query");
+        assert_eq!(
+            payload["plan_overview"]["primary_operator_line"],
+            "Cypher Query"
+        );
+        assert_eq!(
+            payload["plan_overview"]["primary_operator_kind"],
+            "Cypher Query"
+        );
         assert_eq!(payload["plan_overview"]["plan_category"], "other");
-        assert_eq!(payload["plan_overview"]["plan_subcategory"], "query_wrapper");
+        assert_eq!(
+            payload["plan_overview"]["plan_subcategory"],
+            "query_wrapper"
+        );
         assert_eq!(payload["plan_overview"]["line_count"], 4);
         assert_eq!(payload["plan_overview"]["structural_line_count"], 1);
         assert_eq!(payload["plan_overview"]["graph_line_count"], 2);
@@ -514,9 +526,7 @@ mod tests {
     #[test]
     fn explain_query_rows_to_json_extracts_primary_operator_when_root_is_wrapper() {
         let rows = vec![
-            aiondb_core::Row::new(vec![aiondb_core::Value::Text(
-                "Cypher Query".to_owned(),
-            )]),
+            aiondb_core::Row::new(vec![aiondb_core::Value::Text("Cypher Query".to_owned())]),
             aiondb_core::Row::new(vec![aiondb_core::Value::Text(
                 "Nested Loop  cost=0.00..10.00 rows=1".to_owned(),
             )]),
@@ -529,7 +539,10 @@ mod tests {
             payload["plan_overview"]["primary_operator_line"],
             "Nested Loop  cost=0.00..10.00 rows=1"
         );
-        assert_eq!(payload["plan_overview"]["primary_operator_kind"], "Nested Loop");
+        assert_eq!(
+            payload["plan_overview"]["primary_operator_kind"],
+            "Nested Loop"
+        );
         assert_eq!(payload["plan_overview"]["plan_category"], "join");
         assert_eq!(payload["plan_overview"]["plan_subcategory"], "nested_loop");
     }

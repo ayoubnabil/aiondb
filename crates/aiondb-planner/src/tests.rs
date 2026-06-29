@@ -1320,9 +1320,11 @@ fn cypher_call_subquery_is_lowered_in_native_pipeline() {
 #[test]
 fn cypher_correlated_call_subquery_with_is_lowered_in_native_pipeline() {
     let planner = Planner::new(Arc::new(TestCatalog));
-    let plan =
-        plan_with_catalog("MATCH (n) CALL { WITH n RETURN n.name AS name } RETURN name", &planner)
-            .expect("plan");
+    let plan = plan_with_catalog(
+        "MATCH (n) CALL { WITH n RETURN n.name AS name } RETURN name",
+        &planner,
+    )
+    .expect("plan");
 
     match plan {
         LogicalPlan::CypherQuery(plan) => {
@@ -1340,7 +1342,10 @@ fn cypher_correlated_call_subquery_with_is_lowered_in_native_pipeline() {
                 panic!("expected WITH passthrough inside CALL subquery");
             };
             assert_eq!(with_clause.items.len(), 1);
-            assert_eq!(with_clause.preserve_binding_sources, vec![Some("n".to_owned())]);
+            assert_eq!(
+                with_clause.preserve_binding_sources,
+                vec![Some("n".to_owned())]
+            );
             assert_eq!(subquery.returns.len(), 1);
             assert_eq!(plan.returns.len(), 1);
         }
@@ -1351,9 +1356,11 @@ fn cypher_correlated_call_subquery_with_is_lowered_in_native_pipeline() {
 #[test]
 fn cypher_call_subquery_union_is_lowered_in_native_pipeline() {
     let planner = Planner::new(Arc::new(TestCatalog));
-    let plan =
-        plan_with_catalog("CALL { RETURN 1 AS x UNION ALL RETURN 2 AS x } RETURN x", &planner)
-            .expect("plan");
+    let plan = plan_with_catalog(
+        "CALL { RETURN 1 AS x UNION ALL RETURN 2 AS x } RETURN x",
+        &planner,
+    )
+    .expect("plan");
 
     match plan {
         LogicalPlan::CypherQuery(plan) => {
@@ -1398,7 +1405,10 @@ fn cypher_correlated_call_subquery_union_is_lowered_in_native_pipeline() {
             else {
                 panic!("expected WITH passthrough in left UNION branch");
             };
-            assert_eq!(with_clause.preserve_binding_sources, vec![Some("n".to_owned())]);
+            assert_eq!(
+                with_clause.preserve_binding_sources,
+                vec![Some("n".to_owned())]
+            );
             let Some(union) = subquery.union.as_ref() else {
                 panic!("expected UNION inside correlated CALL subquery");
             };
@@ -1407,7 +1417,10 @@ fn cypher_correlated_call_subquery_union_is_lowered_in_native_pipeline() {
             else {
                 panic!("expected WITH passthrough in right UNION branch");
             };
-            assert_eq!(right_with.preserve_binding_sources, vec![Some("n".to_owned())]);
+            assert_eq!(
+                right_with.preserve_binding_sources,
+                vec![Some("n".to_owned())]
+            );
             assert_eq!(plan.returns.len(), 1);
         }
         other => panic!("expected CypherQuery plan, got {other:?}"),
@@ -1439,7 +1452,10 @@ fn cypher_correlated_call_subquery_union_with_match_is_lowered_in_native_pipelin
             else {
                 panic!("expected WITH passthrough in left UNION branch");
             };
-            assert_eq!(with_clause.preserve_binding_sources, vec![Some("n".to_owned())]);
+            assert_eq!(
+                with_clause.preserve_binding_sources,
+                vec![Some("n".to_owned())]
+            );
             assert!(matches!(
                 subquery.pipeline.get(1),
                 Some(aiondb_plan::graph::CypherPipelineOp::Match(_))
@@ -1452,7 +1468,10 @@ fn cypher_correlated_call_subquery_union_with_match_is_lowered_in_native_pipelin
             else {
                 panic!("expected WITH passthrough in right UNION branch");
             };
-            assert_eq!(right_with.preserve_binding_sources, vec![Some("n".to_owned())]);
+            assert_eq!(
+                right_with.preserve_binding_sources,
+                vec![Some("n".to_owned())]
+            );
             assert!(union.right.matches.is_empty());
             assert_eq!(plan.returns.len(), 1);
         }
@@ -1903,10 +1922,9 @@ fn cypher_foreach_with_set_body_parses_and_lowers() {
 
 #[test]
 fn binder_accepts_cypher_foreach_in_direct_pipeline() {
-    let statement = parse_prepared_statement(
-        "MATCH (n) FOREACH (x IN [1, 2] | SET n.touched = x) RETURN n",
-    )
-    .expect("parse");
+    let statement =
+        parse_prepared_statement("MATCH (n) FOREACH (x IN [1, 2] | SET n.touched = x) RETURN n")
+            .expect("parse");
     let binder = crate::binder::Binder::new(Arc::new(TestCatalog));
     let bound = binder
         .bind(&statement, TxnId::default(), None)

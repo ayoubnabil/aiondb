@@ -321,11 +321,8 @@ impl Executor {
         let mut output = Vec::new();
         for mut outer in input_bindings {
             context.check_deadline()?;
-            let mut returned = self.execute_cypher_call_subquery_branch(
-                context,
-                subquery,
-                outer.clone(),
-            )?;
+            let mut returned =
+                self.execute_cypher_call_subquery_branch(context, subquery, outer.clone())?;
 
             if let Some(union_plan) = subquery.union.as_ref() {
                 let right_returned = self.execute_cypher_call_subquery_branch(
@@ -391,8 +388,8 @@ impl Executor {
         outer: BindingRow,
     ) -> DbResult<Vec<BindingRow>> {
         let sub_bindings = self.execute_cypher_subquery_body(context, subquery, vec![outer])?;
-        let Some(return_as_with) = (!subquery.returns.is_empty()).then(|| {
-            aiondb_plan::graph::CypherWithClause {
+        let Some(return_as_with) =
+            (!subquery.returns.is_empty()).then(|| aiondb_plan::graph::CypherWithClause {
                 distinct: subquery.distinct,
                 items: subquery.returns.clone(),
                 preserve_binding_sources: vec![None; subquery.returns.len()],
@@ -400,8 +397,8 @@ impl Executor {
                 order_by: subquery.order_by.clone(),
                 skip: subquery.skip.clone(),
                 limit: subquery.limit.clone(),
-            }
-        }) else {
+            })
+        else {
             return Ok(Vec::new());
         };
         self.execute_cypher_with(context, &return_as_with, sub_bindings)
@@ -709,7 +706,9 @@ impl Executor {
         }
     }
 
-    pub(in crate::executor) fn binding_key_for_node_pattern(node: &CypherNodePattern) -> Option<String> {
+    pub(in crate::executor) fn binding_key_for_node_pattern(
+        node: &CypherNodePattern,
+    ) -> Option<String> {
         node.variable.clone().or_else(|| {
             node.table_id
                 .map(|table_id| format!("__anon_node_{}__", table_id.get()))
@@ -765,7 +764,11 @@ impl Executor {
     }
 
     /// Extract the node identity value from a bound variable.
-    pub(in crate::executor) fn extract_node_id(&self, binding: &BindingRow, variable: &str) -> DbResult<Value> {
+    pub(in crate::executor) fn extract_node_id(
+        &self,
+        binding: &BindingRow,
+        variable: &str,
+    ) -> DbResult<Value> {
         match binding.get(variable) {
             Some(BoundValue::Node { id_value, .. }) => Ok(id_value.clone()),
             Some(BoundValue::Null { .. }) => Ok(Value::Null),

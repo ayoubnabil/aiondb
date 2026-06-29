@@ -508,12 +508,18 @@ impl Executor {
                         CypherRelDirection::Incoming => (&second.nodes[1], &second.nodes[0]),
                         CypherRelDirection::Both => unreachable!(),
                     };
-                    let (Some(src_var), Some(first_tgt_var), Some(second_src_var), Some(second_tgt_var)) = (
+                    let (
+                        Some(src_var),
+                        Some(first_tgt_var),
+                        Some(second_src_var),
+                        Some(second_tgt_var),
+                    ) = (
                         first_src.variable.as_deref(),
                         first_tgt.variable.as_deref(),
                         second_src.variable.as_deref(),
                         second_tgt.variable.as_deref(),
-                    ) else {
+                    )
+                    else {
                         return Ok(None);
                     };
                     if !src_var.eq_ignore_ascii_case(second_src_var) {
@@ -542,14 +548,18 @@ impl Executor {
                     else {
                         return Ok(None);
                     };
-                    let Some((first_src, first_tgt)) =
-                        Self::undirected_pattern_anchor_and_target(&first.nodes[0], &first.nodes[1], shared_var)
-                    else {
+                    let Some((first_src, first_tgt)) = Self::undirected_pattern_anchor_and_target(
+                        &first.nodes[0],
+                        &first.nodes[1],
+                        shared_var,
+                    ) else {
                         return Ok(None);
                     };
-                    let Some((second_src, second_tgt)) =
-                        Self::undirected_pattern_anchor_and_target(&second.nodes[0], &second.nodes[1], shared_var)
-                    else {
+                    let Some((second_src, second_tgt)) = Self::undirected_pattern_anchor_and_target(
+                        &second.nodes[0],
+                        &second.nodes[1],
+                        shared_var,
+                    ) else {
                         return Ok(None);
                     };
                     let (Some(first_tgt_var), Some(second_tgt_var)) = (
@@ -685,36 +695,36 @@ impl Executor {
             normalize_int_key(&mut source_id);
             normalize_int_key(&mut target_id);
             let target_key = build_hash_key(&target_id)?;
-            let mut update_source =
-                |anchor_id: &Value, neighbor_key: ValueHashKey| -> DbResult<()> {
-                    let anchor_key = build_hash_key(anchor_id)?;
-                    let entry = match sources.entry(anchor_key) {
-                        std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
-                        std::collections::hash_map::Entry::Vacant(entry) => {
-                            context.track_memory(
-                                estimate_value_bytes(anchor_id).saturating_add(128),
-                            )?;
-                            entry.insert(SourceCounts {
-                                outdegree: 0,
-                                target_counts: HashMap::new(),
-                                filtered_target_counts: HashMap::new(),
-                            })
-                        }
-                    };
-                    entry.outdegree = entry.outdegree.saturating_add(1);
-                    // Insert the filtered count first when the key matches the
-                    // allow-list; the second insert can then *move* neighbor_key
-                    // into target_counts. Filter rejects (the common case) skip
-                    // the clone entirely.
-                    if allowed_left_target_ids.contains(&neighbor_key) {
-                        *entry
-                            .filtered_target_counts
-                            .entry(neighbor_key.clone())
-                            .or_insert(0) += 1;
+            let mut update_source = |anchor_id: &Value,
+                                     neighbor_key: ValueHashKey|
+             -> DbResult<()> {
+                let anchor_key = build_hash_key(anchor_id)?;
+                let entry = match sources.entry(anchor_key) {
+                    std::collections::hash_map::Entry::Occupied(entry) => entry.into_mut(),
+                    std::collections::hash_map::Entry::Vacant(entry) => {
+                        context
+                            .track_memory(estimate_value_bytes(anchor_id).saturating_add(128))?;
+                        entry.insert(SourceCounts {
+                            outdegree: 0,
+                            target_counts: HashMap::new(),
+                            filtered_target_counts: HashMap::new(),
+                        })
                     }
-                    *entry.target_counts.entry(neighbor_key).or_insert(0) += 1;
-                    Ok(())
                 };
+                entry.outdegree = entry.outdegree.saturating_add(1);
+                // Insert the filtered count first when the key matches the
+                // allow-list; the second insert can then *move* neighbor_key
+                // into target_counts. Filter rejects (the common case) skip
+                // the clone entirely.
+                if allowed_left_target_ids.contains(&neighbor_key) {
+                    *entry
+                        .filtered_target_counts
+                        .entry(neighbor_key.clone())
+                        .or_insert(0) += 1;
+                }
+                *entry.target_counts.entry(neighbor_key).or_insert(0) += 1;
+                Ok(())
+            };
 
             match first_rel.direction {
                 CypherRelDirection::Both => {
@@ -828,12 +838,18 @@ impl Executor {
                         CypherRelDirection::Incoming => (&second.nodes[1], &second.nodes[0]),
                         CypherRelDirection::Both => unreachable!(),
                     };
-                    let (Some(src_var), Some(first_tgt_var), Some(second_src_var), Some(second_tgt_var)) = (
+                    let (
+                        Some(src_var),
+                        Some(first_tgt_var),
+                        Some(second_src_var),
+                        Some(second_tgt_var),
+                    ) = (
                         first_src.variable.as_deref(),
                         first_tgt.variable.as_deref(),
                         second_src.variable.as_deref(),
                         second_tgt.variable.as_deref(),
-                    ) else {
+                    )
+                    else {
                         return Ok(None);
                     };
                     if src_var != second_src_var {
@@ -862,14 +878,18 @@ impl Executor {
                     else {
                         return Ok(None);
                     };
-                    let Some((first_src, first_tgt)) =
-                        Self::undirected_pattern_anchor_and_target(&first.nodes[0], &first.nodes[1], shared_var)
-                    else {
+                    let Some((first_src, first_tgt)) = Self::undirected_pattern_anchor_and_target(
+                        &first.nodes[0],
+                        &first.nodes[1],
+                        shared_var,
+                    ) else {
                         return Ok(None);
                     };
-                    let Some((second_src, second_tgt)) =
-                        Self::undirected_pattern_anchor_and_target(&second.nodes[0], &second.nodes[1], shared_var)
-                    else {
+                    let Some((second_src, second_tgt)) = Self::undirected_pattern_anchor_and_target(
+                        &second.nodes[0],
+                        &second.nodes[1],
+                        shared_var,
+                    ) else {
                         return Ok(None);
                     };
                     let (Some(first_tgt_var), Some(second_tgt_var)) = (
@@ -991,9 +1011,11 @@ impl Executor {
             context.track_memory(estimate_value_bytes(&source_id).saturating_add(32))?;
 
             let neighbor_ids = match match first_rel.direction {
-                CypherRelDirection::Both => {
-                    self.fast_graph_adjacency_neighbors_both_cached(context, edge_table_id, &source_id)
-                }
+                CypherRelDirection::Both => self.fast_graph_adjacency_neighbors_both_cached(
+                    context,
+                    edge_table_id,
+                    &source_id,
+                ),
                 _ => self.fast_graph_adjacency_neighbors_cached(
                     context,
                     edge_table_id,
@@ -1910,7 +1932,8 @@ impl Executor {
                 None
             }
         });
-        let Some(target_variable) = return_variable.filter(|var| Some(*var) == filter_variable) else {
+        let Some(target_variable) = return_variable.filter(|var| Some(*var) == filter_variable)
+        else {
             return Ok(None);
         };
         if left.table_id.is_none()
@@ -1957,8 +1980,11 @@ impl Executor {
         else {
             return Ok(None);
         };
-        let Some(projected_columns) =
-            self.table_column_ids_for_ordinals(context, edge_table_id, &[src_col_idx, tgt_col_idx])?
+        let Some(projected_columns) = self.table_column_ids_for_ordinals(
+            context,
+            edge_table_id,
+            &[src_col_idx, tgt_col_idx],
+        )?
         else {
             return Ok(None);
         };
@@ -2276,8 +2302,7 @@ impl Executor {
             &target.properties,
             start_variable,
             target_variable,
-        )
-        else {
+        ) else {
             return Ok(None);
         };
 

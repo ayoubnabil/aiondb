@@ -17,8 +17,8 @@ use crate::executor::graph_plans::GraphMatchRuntimeCache;
 use crate::executor::graph_plans::{
     ensure_graph_result_row_capacity, ensure_graph_workset_capacity, estimate_bfs_path_bytes,
     estimate_binding_row_bytes, estimate_shortest_path_queue_entry_bytes, graph_bound_edge_literal,
-    graph_bound_node_literal, size_of_u64, usize_to_u32, value_to_bfs_key, BindingRow,
-    BoundValue, SharedRow, SharedStrings, SharedText,
+    graph_bound_node_literal, size_of_u64, usize_to_u32, value_to_bfs_key, BindingRow, BoundValue,
+    SharedRow, SharedStrings, SharedText,
 };
 use crate::executor::helpers::exact_lookup_key_range;
 
@@ -188,7 +188,8 @@ impl<'a> ExecutorGraphRowProvider<'a> {
             self.context,
             edge_table_id,
             endpoint_idx,
-        )? else {
+        )?
+        else {
             return Ok(false);
         };
         let mut stream = self.executor.scan_index_locked(
@@ -203,11 +204,9 @@ impl<'a> ExecutorGraphRowProvider<'a> {
             if !seen.insert(record.tuple_id) {
                 continue;
             }
-            let compat = self.executor.compat_scan_row_for_table_id(
-                self.context,
-                edge_table_id,
-                &record,
-            )?;
+            let compat =
+                self.executor
+                    .compat_scan_row_for_table_id(self.context, edge_table_id, &record)?;
             if compat.values.get(endpoint_idx) != Some(node_id) {
                 continue;
             }
@@ -360,7 +359,10 @@ impl Executor {
         }
     }
 
-    fn materialize_bound_path_value(binding: &BindingRow, path_variable: &str) -> Option<BoundValue> {
+    fn materialize_bound_path_value(
+        binding: &BindingRow,
+        path_variable: &str,
+    ) -> Option<BoundValue> {
         match binding.get(path_variable)? {
             BoundValue::PathValues {
                 nodes,
@@ -377,7 +379,8 @@ impl Executor {
                 directions,
             } => Some(BoundValue::PathValues {
                 nodes: Arc::new(
-                    nodes.iter()
+                    nodes
+                        .iter()
                         .map(|variable| {
                             graph_bound_node_literal(binding, variable)
                                 .unwrap_or_else(|| "()".to_owned())
@@ -406,7 +409,11 @@ impl Executor {
         func: CypherPathFunction,
         input_bindings: Vec<BindingRow>,
     ) -> DbResult<Vec<BindingRow>> {
-        if pattern.relationships.iter().any(|rel| rel.table_id.is_none()) {
+        if pattern
+            .relationships
+            .iter()
+            .any(|rel| rel.table_id.is_none())
+        {
             return Err(DbError::feature_not_supported(
                 "shortestPath requires typed relationship patterns (e.g. [:KNOWS] / [:KNOWS*])",
             ));
@@ -916,8 +923,7 @@ impl Executor {
     ) -> DbResult<()> {
         let mut node_vars: Vec<String> = Vec::new();
         let mut rel_vars: Vec<String> = Vec::new();
-        let mut node_rows_by_table: HashMap<RelationId, HashMap<String, Arc<Row>>> =
-            HashMap::new();
+        let mut node_rows_by_table: HashMap<RelationId, HashMap<String, Arc<Row>>> = HashMap::new();
 
         for element in path {
             match element {
@@ -947,8 +953,7 @@ impl Executor {
                     let full_row: Arc<Row> = if row.values.len() > 1 {
                         Arc::new(row.clone())
                     } else {
-                        let table_cache =
-                            node_rows_by_table.entry(*table_id).or_default();
+                        let table_cache = node_rows_by_table.entry(*table_id).or_default();
                         let cache_key = format!("{id_value:?}");
                         if let Some(cached) = table_cache.get(&cache_key) {
                             Arc::clone(cached)

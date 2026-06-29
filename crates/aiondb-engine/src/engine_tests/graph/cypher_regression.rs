@@ -588,7 +588,18 @@ fn undirected_multi_out_limit_returns_neighbor_pairs() {
     pairs.sort_unstable();
     assert_eq!(
         pairs,
-        vec![(1, 1), (1, 3), (2, 2), (2, 3), (3, 1), (3, 2), (3, 3), (3, 3), (4, 1), (4, 4)]
+        vec![
+            (1, 1),
+            (1, 3),
+            (2, 2),
+            (2, 3),
+            (3, 1),
+            (3, 2),
+            (3, 3),
+            (3, 3),
+            (4, 1),
+            (4, 4)
+        ]
     );
 }
 

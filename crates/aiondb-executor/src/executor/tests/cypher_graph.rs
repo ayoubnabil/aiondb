@@ -3,10 +3,9 @@ use crate::executor::graph_plans::CypherGraphAccessClauseKind;
 use crate::executor::graph_plans::{
     explain_graph_drift_suggestion_line, explain_graph_pattern_hint_line,
     explain_graph_plan_hint_line, graph_access_clause_profile_input_key,
-    graph_access_clause_profile_output_key, graph_access_pattern_runtime_reason_key,
-    graph_access_pattern_pivot_driver_key,
-    graph_access_pattern_runtime_strategy_key, graph_access_profile_key,
-    graph_estimate_warning_severity, BindingRow, BoundValue,
+    graph_access_clause_profile_output_key, graph_access_pattern_pivot_driver_key,
+    graph_access_pattern_runtime_reason_key, graph_access_pattern_runtime_strategy_key,
+    graph_access_profile_key, graph_estimate_warning_severity, BindingRow, BoundValue,
 };
 use aiondb_core::IndexId;
 use aiondb_graph::HybridGraphSource;
@@ -403,8 +402,12 @@ fn cypher_query_graph_access_summary_counts_row_store_patterns() {
         None,
         None,
     );
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(default_context().txn_id, &query, None, None);
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        default_context().txn_id,
+        &query,
+        None,
+        None,
+    );
 
     assert!(
         lines.iter().any(|line| {
@@ -536,7 +539,10 @@ fn cypher_pattern_graph_plan_uses_endpoint_indexed_fallback_before_row_store_onl
 
     let graph_plan = executor.describe_cypher_pattern_graph_plan(&default_context(), &pattern);
     assert_eq!(graph_plan.source, Some(HybridGraphSource::Hybrid));
-    assert_eq!(graph_plan.fallback_source, Some(HybridGraphSource::RowStore));
+    assert_eq!(
+        graph_plan.fallback_source,
+        Some(HybridGraphSource::RowStore)
+    );
     assert!(graph_plan
         .reason
         .as_deref()
@@ -565,8 +571,12 @@ fn cypher_query_graph_access_lines_include_procedure_projection_metadata() {
         union: None,
     };
 
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(default_context().txn_id, &query, None, None);
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        default_context().txn_id,
+        &query,
+        None,
+        None,
+    );
     let lines = executor.explain_cypher_query_graph_access_lines(
         default_context().txn_id,
         &query,
@@ -643,25 +653,28 @@ fn cypher_query_graph_access_lines_include_procedure_projection_metadata() {
 
 #[test]
 fn cypher_query_graph_access_lines_warn_on_large_estimate_drift() {
-    assert_eq!(graph_estimate_warning_severity(Some(100), Some(10)), Some("high"));
-    assert_eq!(graph_estimate_warning_severity(Some(10), Some(100)), Some("high"));
-    assert_eq!(graph_estimate_warning_severity(Some(30), Some(10)), Some("medium"));
+    assert_eq!(
+        graph_estimate_warning_severity(Some(100), Some(10)),
+        Some("high")
+    );
+    assert_eq!(
+        graph_estimate_warning_severity(Some(10), Some(100)),
+        Some("high")
+    );
+    assert_eq!(
+        graph_estimate_warning_severity(Some(30), Some(10)),
+        Some("medium")
+    );
     assert_eq!(graph_estimate_warning_severity(Some(10), Some(10)), None);
     assert_eq!(graph_estimate_warning_severity(Some(10), Some(0)), None);
     assert_eq!(graph_estimate_warning_severity(None, Some(10)), None);
-    assert!(
-        explain_graph_drift_suggestion_line(1, 1)
-            .is_some_and(|line| line.contains("high estimate drift detected"))
-    );
-    assert!(
-        explain_graph_drift_suggestion_line(1, 0)
-            .is_some_and(|line| line.contains("moderate estimate drift detected"))
-    );
+    assert!(explain_graph_drift_suggestion_line(1, 1)
+        .is_some_and(|line| line.contains("high estimate drift detected")));
+    assert!(explain_graph_drift_suggestion_line(1, 0)
+        .is_some_and(|line| line.contains("moderate estimate drift detected")));
     assert_eq!(explain_graph_drift_suggestion_line(0, 0), None);
-    assert!(
-        explain_graph_plan_hint_line(1)
-            .is_some_and(|line| line.contains("seed/pivot choice is likely unstable"))
-    );
+    assert!(explain_graph_plan_hint_line(1)
+        .is_some_and(|line| line.contains("seed/pivot choice is likely unstable")));
     assert_eq!(explain_graph_plan_hint_line(0), None);
 
     let mut available_vars = std::collections::HashSet::new();
@@ -798,7 +811,7 @@ fn cypher_query_graph_access_lines_include_drift_summary() {
         &query,
         Some(&actual_rows),
         None,
-            None,
+        None,
     );
 
     assert!(
@@ -889,8 +902,12 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
         None,
         None,
     );
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(default_context().txn_id, &query, None, None);
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        default_context().txn_id,
+        &query,
+        None,
+        None,
+    );
     let detail_json = executor.explain_cypher_query_graph_detail_json(
         default_context().txn_id,
         &query,
@@ -900,21 +917,19 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     );
 
     assert!(
-        lines
-            .iter()
-            .any(|line| {
-                line.contains("Graph Query Summary: pipeline_matches=1")
-                    && line.contains("optional_matches=1")
-                    && line.contains("correlated_patterns=0")
-                    && line.contains("prebound_seeds=0")
-                    && line.contains("id_constrained_seeds=0")
-                    && line.contains("label_scan_seeds=1")
-                    && line.contains("pivotable_patterns=0")
-                    && line.contains("fragile_pivots=0")
-                    && line.contains("var_length_patterns=1")
-                    && line.contains("named_paths=1")
-                    && line.contains("both_direction_patterns=0")
-            }),
+        lines.iter().any(|line| {
+            line.contains("Graph Query Summary: pipeline_matches=1")
+                && line.contains("optional_matches=1")
+                && line.contains("correlated_patterns=0")
+                && line.contains("prebound_seeds=0")
+                && line.contains("id_constrained_seeds=0")
+                && line.contains("label_scan_seeds=1")
+                && line.contains("pivotable_patterns=0")
+                && line.contains("fragile_pivots=0")
+                && line.contains("var_length_patterns=1")
+                && line.contains("named_paths=1")
+                && line.contains("both_direction_patterns=0")
+        }),
         "lines: {lines:?}"
     );
     assert!(
@@ -951,7 +966,8 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     assert!(
         lines.iter().any(|line| {
             line.contains("Graph Detail JSON:")
-                && line.contains("\"summary\":{\"query_runtime_strategy\":\"general_graph_runtime\"")
+                && line
+                    .contains("\"summary\":{\"query_runtime_strategy\":\"general_graph_runtime\"")
                 && line.contains("\"query_runtime_source\":\"inferred\"")
                 && line.contains("\"severity\":\"ok\"")
                 && line.contains("\"clauses\":[{\"kind\":\"PipelineMatch\"")
@@ -970,15 +986,32 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     assert_eq!(summary_json["join_risk_metrics_source"], "unavailable");
     assert_eq!(detail_json["summary"]["severity"], "ok");
     assert_eq!(detail_json["summary"]["query_runtime_source"], "inferred");
-    assert_eq!(detail_json["summary"]["drift_metrics_source"], "unavailable");
-    assert_eq!(detail_json["summary"]["join_risk_metrics_source"], "unavailable");
+    assert_eq!(
+        detail_json["summary"]["drift_metrics_source"],
+        "unavailable"
+    );
+    assert_eq!(
+        detail_json["summary"]["join_risk_metrics_source"],
+        "unavailable"
+    );
     assert_eq!(detail_json["summary"]["row_store_source"], 1);
     assert_eq!(detail_json["summary"]["traversal_store_source"], 0);
     assert_eq!(detail_json["clauses"].as_array().map(|v| v.len()), Some(1));
     assert_eq!(detail_json["clauses"][0]["kind"], "PipelineMatch");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"].as_array().map(|v| v.len()), Some(1));
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["shape"], "p = (a:Person)-[r:KNOWS*1..2]->(b:Person)");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["pivot_decision"], "var_length_blocks_pivot");
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"]
+            .as_array()
+            .map(|v| v.len()),
+        Some(1)
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["shape"],
+        "p = (a:Person)-[r:KNOWS*1..2]->(b:Person)"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["pivot_decision"],
+        "var_length_blocks_pivot"
+    );
     assert!(detail_json["clauses"][0]["join_risk"].is_null());
     assert!(
         lines.iter().any(|line| {
@@ -1006,7 +1039,9 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
         "lines: {lines:?}"
     );
     assert!(
-        !lines.iter().any(|line| line.contains("Graph Join Summary:")),
+        !lines
+            .iter()
+            .any(|line| line.contains("Graph Join Summary:")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1014,9 +1049,7 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
         "lines: {lines:?}"
     );
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("return_fields=x")),
+        lines.iter().any(|line| line.contains("return_fields=x")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1034,25 +1067,29 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("seed_binding_state=fresh") && line.contains("seed_binding_state_source=inferred")),
+            .any(|line| line.contains("seed_binding_state=fresh")
+                && line.contains("seed_binding_state_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("correlated_vars=none") && line.contains("correlated_vars_source=inferred")),
+            .any(|line| line.contains("correlated_vars=none")
+                && line.contains("correlated_vars_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("seed_mode=label_scan") && line.contains("seed_mode_source=inferred")),
+            .any(|line| line.contains("seed_mode=label_scan")
+                && line.contains("seed_mode_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("seed_constraints=label=Person") && line.contains("seed_constraints_source=inferred")),
+            .any(|line| line.contains("seed_constraints=label=Person")
+                && line.contains("seed_constraints_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1088,25 +1125,27 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("first_rel=[r:KNOWS*1..2]") && line.contains("first_rel_source=inferred")),
+            .any(|line| line.contains("first_rel=[r:KNOWS*1..2]")
+                && line.contains("first_rel_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("first_rel_mode=var_length") && line.contains("first_rel_mode_source=inferred")),
+            .any(|line| line.contains("first_rel_mode=var_length")
+                && line.contains("first_rel_mode_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("first_rel_constraints=type=KNOWS") && line.contains("first_rel_constraints_source=inferred")),
+            .any(|line| line.contains("first_rel_constraints=type=KNOWS")
+                && line.contains("first_rel_constraints_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("bound_vars=p,a,b,r") && line.contains("bound_vars_source=inferred")),
+        lines.iter().any(|line| line.contains("bound_vars=p,a,b,r")
+            && line.contains("bound_vars_source=inferred")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1118,19 +1157,51 @@ fn cypher_query_graph_access_lines_include_query_summary_and_pattern_shape() {
     assert!(
         lines
             .iter()
-            .any(|line| line.contains("flags_source=inferred") && line.contains("shape=p = (a:Person)-[r:KNOWS*1..2]->(b:Person)") && line.contains("shape_source=inferred")),
+            .any(|line| line.contains("flags_source=inferred")
+                && line.contains("shape=p = (a:Person)-[r:KNOWS*1..2]->(b:Person)")
+                && line.contains("shape_source=inferred")),
         "lines: {lines:?}"
     );
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["seed_binding_state_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["correlated_vars_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["seed_mode_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["seed_constraints_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["flags_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["shape_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["first_rel_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["first_rel_mode_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["first_rel_constraints_source"], "inferred");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["bound_vars_source"], "inferred");
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["seed_binding_state_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["correlated_vars_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["seed_mode_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["seed_constraints_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["flags_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["shape_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["first_rel_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["first_rel_mode_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["first_rel_constraints_source"],
+        "inferred"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["bound_vars_source"],
+        "inferred"
+    );
 }
 
 #[test]
@@ -1488,7 +1559,10 @@ fn cypher_query_graph_access_lines_include_join_fanout_summary() {
 
     let mut actual_rows = std::collections::HashMap::new();
     actual_rows.insert(graph_access_clause_profile_input_key("PipelineMatch", 0), 2);
-    actual_rows.insert(graph_access_clause_profile_output_key("PipelineMatch", 0), 10);
+    actual_rows.insert(
+        graph_access_clause_profile_output_key("PipelineMatch", 0),
+        10,
+    );
 
     let lines = executor.explain_cypher_query_graph_access_lines(
         default_context().txn_id,
@@ -1577,14 +1651,17 @@ fn cypher_query_graph_access_lines_include_non_correlated_join_risk() {
 
     let mut actual_rows = std::collections::HashMap::new();
     actual_rows.insert(graph_access_clause_profile_input_key("PipelineMatch", 0), 2);
-    actual_rows.insert(graph_access_clause_profile_output_key("PipelineMatch", 0), 6);
+    actual_rows.insert(
+        graph_access_clause_profile_output_key("PipelineMatch", 0),
+        6,
+    );
 
     let lines = executor.explain_cypher_query_graph_access_lines(
         default_context().txn_id,
         &query,
         Some(&actual_rows),
         None,
-            None,
+        None,
     );
     let summary_json = executor.explain_cypher_query_graph_summary_json(
         default_context().txn_id,
@@ -1654,9 +1731,15 @@ fn cypher_query_graph_access_lines_include_non_correlated_join_risk() {
     assert_eq!(summary_json["max_fanout"].as_f64(), Some(3.0));
     assert_eq!(detail_json["summary"]["severity"], "watch");
     assert_eq!(detail_json["clauses"].as_array().map(|v| v.len()), Some(1));
-    assert_eq!(detail_json["clauses"][0]["join_risk"]["join_shape"], "independent_multi_scan");
+    assert_eq!(
+        detail_json["clauses"][0]["join_risk"]["join_shape"],
+        "independent_multi_scan"
+    );
     assert_eq!(detail_json["clauses"][0]["join_risk"]["severity"], "medium");
-    assert_eq!(detail_json["clauses"][0]["join_risk"]["fanout"].as_f64(), Some(3.0));
+    assert_eq!(
+        detail_json["clauses"][0]["join_risk"]["fanout"].as_f64(),
+        Some(3.0)
+    );
     assert_eq!(
         detail_json["clauses"][0]["join_risk"]["join_risk_source"],
         "observed"
@@ -1673,9 +1756,20 @@ fn cypher_query_graph_access_lines_include_non_correlated_join_risk() {
         detail_json["clauses"][0]["join_risk"]["join_shape_source"],
         "inferred"
     );
-    assert_eq!(detail_json["clauses"][0]["pattern_details"].as_array().map(|v| v.len()), Some(2));
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][0]["seed_mode"], "label_scan");
-    assert_eq!(detail_json["clauses"][0]["pattern_details"][1]["seed_mode"], "label_scan");
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"]
+            .as_array()
+            .map(|v| v.len()),
+        Some(2)
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][0]["seed_mode"],
+        "label_scan"
+    );
+    assert_eq!(
+        detail_json["clauses"][0]["pattern_details"][1]["seed_mode"],
+        "label_scan"
+    );
 }
 
 #[test]
@@ -1744,9 +1838,7 @@ fn cypher_query_graph_access_lines_report_id_constrained_seed_mode() {
         "lines: {lines:?}"
     );
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("pivot_margin=none")),
+        lines.iter().any(|line| line.contains("pivot_margin=none")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1892,9 +1984,7 @@ fn cypher_query_graph_access_lines_report_non_leftmost_pivot_reason() {
         "lines: {lines:?}"
     );
     assert!(
-        lines
-            .iter()
-            .any(|line| line.contains("pivot_margin=2")),
+        lines.iter().any(|line| line.contains("pivot_margin=2")),
         "lines: {lines:?}"
     );
     assert!(
@@ -1945,19 +2035,17 @@ fn cypher_query_graph_access_lines_report_cbo_pivot_driver() {
                         range_pushdown: Vec::new(),
                     },
                 ],
-                relationships: vec![
-                    CypherRelPattern {
-                        variable: None,
-                        rel_type: Some("KNOWS".to_owned()),
-                        rel_type_alternatives: Vec::new(),
-                        table_id: Some(knows_id),
-                        direction: CypherRelDirection::Outgoing,
-                        properties: vec![],
-                        min_hops: None,
-                        max_hops: None,
-                        index_scan: None,
-                    },
-                ],
+                relationships: vec![CypherRelPattern {
+                    variable: None,
+                    rel_type: Some("KNOWS".to_owned()),
+                    rel_type_alternatives: Vec::new(),
+                    table_id: Some(knows_id),
+                    direction: CypherRelDirection::Outgoing,
+                    properties: vec![],
+                    min_hops: None,
+                    max_hops: None,
+                    index_scan: None,
+                }],
             }],
             filter: None,
         })],
@@ -1981,8 +2069,12 @@ fn cypher_query_graph_access_lines_report_cbo_pivot_driver() {
         None,
         None,
     );
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(default_context().txn_id, &query, None, None);
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        default_context().txn_id,
+        &query,
+        None,
+        None,
+    );
     let detail_json = executor.explain_cypher_query_graph_detail_json(
         default_context().txn_id,
         &query,
@@ -1992,13 +2084,11 @@ fn cypher_query_graph_access_lines_report_cbo_pivot_driver() {
     );
 
     assert!(
-        lines
-            .iter()
-            .any(|line| {
-                line.contains("pivot_driver=cbo")
-                    && line.contains("pivot_driver_source=inferred")
-                    && line.contains("pivot_decision=selected_node_1")
-            }),
+        lines.iter().any(|line| {
+            line.contains("pivot_driver=cbo")
+                && line.contains("pivot_driver_source=inferred")
+                && line.contains("pivot_decision=selected_node_1")
+        }),
         "lines: {lines:?}"
     );
     assert_eq!(
@@ -4835,7 +4925,15 @@ fn execute_cypher_match_records_pivoted_node_seed_pattern_runtime() {
 
     let ctx = default_context();
     let rows = executor
-        .execute_cypher_match(&ctx, &clause, "Match", 0, vec![BindingRow::new()], None, None)
+        .execute_cypher_match(
+            &ctx,
+            &clause,
+            "Match",
+            0,
+            vec![BindingRow::new()],
+            None,
+            None,
+        )
         .expect("three-node match should execute");
 
     assert_eq!(rows.len(), 1, "rows={rows:#?}");
@@ -4941,8 +5039,12 @@ fn execute_cypher_match_records_pivoted_node_seed_pattern_runtime() {
         detail_json["clauses"][0]["pattern_details"][0]["pivot_decision_source"],
         "observed"
     );
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(ctx.txn_id, &query, None, Some(&runtime_text));
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        ctx.txn_id,
+        &query,
+        None,
+        Some(&runtime_text),
+    );
     assert_eq!(summary_json["cbo_pivoted"], 1);
     assert_eq!(summary_json["heuristic_pivoted"], 0);
     assert_eq!(summary_json["selected_non_leftmost_source"], "observed");
@@ -4998,7 +5100,15 @@ fn execute_cypher_match_records_left_to_right_pattern_runtime() {
 
     let ctx = default_context();
     let rows = executor
-        .execute_cypher_match(&ctx, &clause, "Match", 0, vec![BindingRow::new()], None, None)
+        .execute_cypher_match(
+            &ctx,
+            &clause,
+            "Match",
+            0,
+            vec![BindingRow::new()],
+            None,
+            None,
+        )
         .expect("two-node match should execute");
 
     assert_eq!(rows.len(), 1, "rows={rows:#?}");
@@ -5137,7 +5247,15 @@ fn execute_cypher_match_records_path_function_pattern_runtime() {
 
     let ctx = default_context();
     let rows = executor
-        .execute_cypher_match(&ctx, &clause, "Match", 0, vec![BindingRow::new()], None, None)
+        .execute_cypher_match(
+            &ctx,
+            &clause,
+            "Match",
+            0,
+            vec![BindingRow::new()],
+            None,
+            None,
+        )
         .expect("shortest path match should execute");
 
     assert_eq!(rows.len(), 1, "rows={rows:#?}");
@@ -5295,7 +5413,15 @@ fn execute_cypher_match_records_heuristic_pivot_driver() {
 
     let ctx = default_context();
     let rows = executor
-        .execute_cypher_match(&ctx, &clause, "Match", 0, vec![BindingRow::new()], None, None)
+        .execute_cypher_match(
+            &ctx,
+            &clause,
+            "Match",
+            0,
+            vec![BindingRow::new()],
+            None,
+            None,
+        )
         .expect("heuristic pivot match should execute");
 
     assert_eq!(rows.len(), 4, "rows={rows:#?}");
@@ -5361,8 +5487,12 @@ fn execute_cypher_match_records_heuristic_pivot_driver() {
         detail_json["clauses"][0]["pattern_details"][0]["pivot_decision_source"],
         "observed"
     );
-    let summary_json =
-        executor.explain_cypher_query_graph_summary_json(ctx.txn_id, &query, None, Some(&runtime_text));
+    let summary_json = executor.explain_cypher_query_graph_summary_json(
+        ctx.txn_id,
+        &query,
+        None,
+        Some(&runtime_text),
+    );
     assert_eq!(summary_json["cbo_pivoted"], 0);
     assert_eq!(summary_json["heuristic_pivoted"], 1);
     assert_eq!(summary_json["selected_non_leftmost_source"], "observed");

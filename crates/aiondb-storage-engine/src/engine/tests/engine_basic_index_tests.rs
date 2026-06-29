@@ -3511,9 +3511,7 @@ fn ivf_flat_index_stats_expose_centroid_shape() {
     assert!(stats.max_list_size <= stats.total_vectors);
     assert_eq!(stats.default_nprobe, 2);
 
-    let listed = storage
-        .list_ivf_flat_indexes()
-        .expect("list ivf indexes");
+    let listed = storage.list_ivf_flat_indexes().expect("list ivf indexes");
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].0, index_id);
     assert_eq!(listed[0].1, table_id);

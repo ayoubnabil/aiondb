@@ -138,7 +138,9 @@ pub(super) fn strip_cast_wrappers(expr: &TypedExpr) -> &TypedExpr {
     current
 }
 
-pub(super) fn extract_simple_eq_literal_filter(filter: &TypedExpr) -> Option<SimpleEqLiteralFilter> {
+pub(super) fn extract_simple_eq_literal_filter(
+    filter: &TypedExpr,
+) -> Option<SimpleEqLiteralFilter> {
     let filter = strip_cast_wrappers(filter);
     let TypedExprKind::BinaryEq { left, right } = &filter.kind else {
         return None;
@@ -184,7 +186,9 @@ pub(super) fn project_table_best_eq_lookup_index(
     best.map(|(index_id, _, _)| index_id)
 }
 
-pub(super) fn extract_simple_in_literal_filter(filter: &TypedExpr) -> Option<SimpleInLiteralFilter> {
+pub(super) fn extract_simple_in_literal_filter(
+    filter: &TypedExpr,
+) -> Option<SimpleInLiteralFilter> {
     let filter = strip_cast_wrappers(filter);
     let TypedExprKind::InList { expr, list, .. } = &filter.kind else {
         return None;

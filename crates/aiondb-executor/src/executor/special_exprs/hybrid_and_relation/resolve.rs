@@ -2340,9 +2340,12 @@ impl Executor {
             }
         }
 
-        let all_min_should_indexed = payload_filter.min_should.as_ref().is_some_and(|min_should| {
-            min_should.min_count > 0 && indexed_min_should.len() == min_should.conditions.len()
-        });
+        let all_min_should_indexed = payload_filter
+            .min_should
+            .as_ref()
+            .is_some_and(|min_should| {
+                min_should.min_count > 0 && indexed_min_should.len() == min_should.conditions.len()
+            });
         let mut min_should_ids = std::collections::HashSet::new();
         if all_min_should_indexed {
             let min_count = payload_filter
@@ -2372,18 +2375,16 @@ impl Executor {
             }
         }
 
-        let all_min_should_covered =
-            payload_filter.min_should.is_none() || all_min_should_indexed;
-        let intersect_candidate_ids = |
-            candidate_ids: &mut Option<std::collections::HashSet<aiondb_core::TupleId>>,
-            ids: std::collections::HashSet<aiondb_core::TupleId>,
-        | {
-            if let Some(candidate_ids) = candidate_ids {
-                candidate_ids.retain(|tuple_id| ids.contains(tuple_id));
-            } else {
-                *candidate_ids = Some(ids);
-            }
-        };
+        let all_min_should_covered = payload_filter.min_should.is_none() || all_min_should_indexed;
+        let intersect_candidate_ids =
+            |candidate_ids: &mut Option<std::collections::HashSet<aiondb_core::TupleId>>,
+             ids: std::collections::HashSet<aiondb_core::TupleId>| {
+                if let Some(candidate_ids) = candidate_ids {
+                    candidate_ids.retain(|tuple_id| ids.contains(tuple_id));
+                } else {
+                    *candidate_ids = Some(ids);
+                }
+            };
         let mut candidate_ids = None;
         if !indexed_must.is_empty() {
             candidate_ids = Some(required_ids);
@@ -2420,10 +2421,7 @@ impl Executor {
         if candidate_ids.is_empty() {
             return Ok(candidate_ids);
         }
-        if all_must_indexed
-            && all_should_covered
-            && all_must_not_indexed
-            && all_min_should_covered
+        if all_must_indexed && all_should_covered && all_must_not_indexed && all_min_should_covered
         {
             return Ok(candidate_ids);
         }

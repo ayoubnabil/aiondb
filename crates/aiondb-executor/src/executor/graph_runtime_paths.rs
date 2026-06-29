@@ -981,7 +981,11 @@ impl Executor {
                             &target_id,
                             path_variable,
                             if path_variable.is_some() {
-                                Some(self.fetch_path_node_literal(context, next_node, &next_node_id)?)
+                                Some(self.fetch_path_node_literal(
+                                    context,
+                                    next_node,
+                                    &next_node_id,
+                                )?)
                             } else {
                                 None
                             },
@@ -1067,7 +1071,11 @@ impl Executor {
                                 &target_id,
                                 path_variable,
                                 if path_variable.is_some() {
-                                    Some(self.fetch_path_node_literal(context, next_node, &next_node_id)?)
+                                    Some(self.fetch_path_node_literal(
+                                        context,
+                                        next_node,
+                                        &next_node_id,
+                                    )?)
                                 } else {
                                     None
                                 },
@@ -1087,8 +1095,7 @@ impl Executor {
                         table_id,
                         &pushed_relation_filters,
                         projected_columns.clone(),
-                    )?
-                {
+                    )? {
                     stream
                 } else {
                     self.scan_table_locked(context, table_id, projected_columns)?
@@ -1240,7 +1247,11 @@ impl Executor {
             let Some(vars) = conjunct.referenced_vars.as_ref() else {
                 continue;
             };
-            if vars.len() != 1 || !vars.iter().any(|var| var.eq_ignore_ascii_case(rel_variable)) {
+            if vars.len() != 1
+                || !vars
+                    .iter()
+                    .any(|var| var.eq_ignore_ascii_case(rel_variable))
+            {
                 continue;
             }
             let Some((column_name, lower, upper)) =
@@ -1277,13 +1288,7 @@ impl Executor {
         if filters.len() >= 2 {
             let multi = filters
                 .iter()
-                .map(|filter| {
-                    (
-                        filter.column_id,
-                        filter.lower.clone(),
-                        filter.upper.clone(),
-                    )
-                })
+                .map(|filter| (filter.column_id, filter.lower.clone(), filter.upper.clone()))
                 .collect::<Vec<_>>();
             return match self.storage_dml.scan_table_multi_range_filter(
                 context.txn_id,
@@ -1317,7 +1322,8 @@ impl Executor {
                 ) {
                     Ok(stream) => Ok(Some(stream)),
                     Err(error)
-                        if error.report().sqlstate == aiondb_core::SqlState::FeatureNotSupported =>
+                        if error.report().sqlstate
+                            == aiondb_core::SqlState::FeatureNotSupported =>
                     {
                         Ok(None)
                     }

@@ -20,18 +20,15 @@ use crate::executor::graph_plans::{
     compact_graph_binding_node_payloads, compact_node_bound_value, estimate_binding_row_bytes,
     exact_column_literal_equality, extract_column_literal_range, flip_relationship_direction,
     graph_access_clause_profile_input_key, graph_access_clause_profile_output_key,
-    graph_access_clause_runtime_blocker_key, graph_access_clause_runtime_reason_key,
-    graph_access_clause_runtime_strategy_key,
-    graph_access_pattern_pivot_decision_key,
-    graph_access_pattern_pivot_driver_key,
-    graph_access_pattern_pivot_reason_key,
-    graph_access_pattern_runtime_reason_key,
-    graph_access_pattern_runtime_strategy_key,
-    graph_access_clause_profile_time_key, graph_access_pattern_profile_time_key,
+    graph_access_clause_profile_time_key, graph_access_clause_runtime_blocker_key,
+    graph_access_clause_runtime_reason_key, graph_access_clause_runtime_strategy_key,
+    graph_access_pattern_pivot_decision_key, graph_access_pattern_pivot_driver_key,
+    graph_access_pattern_pivot_reason_key, graph_access_pattern_profile_time_key,
+    graph_access_pattern_runtime_reason_key, graph_access_pattern_runtime_strategy_key,
     graph_access_profile_key, graph_bound_edge_literal, graph_bound_node_literal,
-    graph_filter_node_id_inequality_peers, pick_match_pivot_index,
-    retain_graph_binding_variables, BindingRow, BoundValue, GraphBindingReduction,
-    GraphFilterConjunct, GraphMatchRuntimeCache, SharedStrings, SharedText,
+    graph_filter_node_id_inequality_peers, pick_match_pivot_index, retain_graph_binding_variables,
+    BindingRow, BoundValue, GraphBindingReduction, GraphFilterConjunct, GraphMatchRuntimeCache,
+    SharedStrings, SharedText,
 };
 
 const RELATION_SEEDED_NODE_CANDIDATE_THRESHOLD: usize = 8;
@@ -41,7 +38,11 @@ fn observed_clause_runtime_reason(
     clause: &CypherMatchClause,
     observed_strategy: &str,
 ) -> &'static str {
-    let Some(anchor) = clause.patterns.first().and_then(|pattern| pattern.nodes.first()) else {
+    let Some(anchor) = clause
+        .patterns
+        .first()
+        .and_then(|pattern| pattern.nodes.first())
+    else {
         return "empty_clause";
     };
     if observed_strategy == "shared_anchor_star" {
@@ -76,7 +77,10 @@ fn observed_clause_runtime_blocker(
     if clause.patterns.len() < 2 {
         return Some("single_pattern_clause");
     }
-    let anchor = clause.patterns.first().and_then(|pattern| pattern.nodes.first())?;
+    let anchor = clause
+        .patterns
+        .first()
+        .and_then(|pattern| pattern.nodes.first())?;
     if !clause
         .patterns
         .iter()
@@ -92,7 +96,11 @@ fn observed_clause_runtime_blocker(
     {
         return Some("path_binding_or_function_present");
     }
-    if clause.patterns.iter().any(|pattern| pattern.nodes.len() != 2) {
+    if clause
+        .patterns
+        .iter()
+        .any(|pattern| pattern.nodes.len() != 2)
+    {
         return Some("non_two_node_pattern_present");
     }
     if clause
@@ -236,9 +244,8 @@ fn bind_named_multi_segment_variable_length_path(
     }
 
     let first_node_var = pattern.nodes.first()?.variable.as_deref()?;
-    let mut node_literals = vec![
-        graph_bound_node_literal(binding, first_node_var).unwrap_or_else(|| "()".to_owned()),
-    ];
+    let mut node_literals =
+        vec![graph_bound_node_literal(binding, first_node_var).unwrap_or_else(|| "()".to_owned())];
     let mut relationship_literals = Vec::new();
     let mut directions = Vec::new();
     let mut consumed_variable_segment = false;
@@ -257,16 +264,13 @@ fn bind_named_multi_segment_variable_length_path(
         }
 
         let rel_var = rel.variable.as_deref()?;
-        relationship_literals.push(
-            graph_bound_edge_literal(binding, rel_var)
-                .unwrap_or_else(|| "[]".to_owned()),
-        );
+        relationship_literals
+            .push(graph_bound_edge_literal(binding, rel_var).unwrap_or_else(|| "[]".to_owned()));
         directions.push(rel.direction);
 
         let next_node_var = pattern.nodes.get(idx + 1)?.variable.as_deref()?;
         node_literals.push(
-            graph_bound_node_literal(binding, next_node_var)
-                .unwrap_or_else(|| "()".to_owned()),
+            graph_bound_node_literal(binding, next_node_var).unwrap_or_else(|| "()".to_owned()),
         );
     }
 
@@ -571,7 +575,9 @@ impl Executor {
         let mut stats = GraphStats::empty();
         self.collect_graph_stats_for_pattern(context, pattern, &mut stats)?;
         let optimizer = GraphOptimizer::new(stats);
-        Ok(optimizer.cbo_seed_index(pattern, &[]).filter(|seed| *seed > 0))
+        Ok(optimizer
+            .cbo_seed_index(pattern, &[])
+            .filter(|seed| *seed > 0))
     }
 
     fn collect_graph_stats_for_pattern(
@@ -606,13 +612,19 @@ impl Executor {
         let Some(table_id) = self.node_table_id_for_graph_stats(context, node)? else {
             return Ok(());
         };
-        let Some(table_stats) = self.catalog_reader.get_statistics(context.txn_id, table_id)? else {
+        let Some(table_stats) = self
+            .catalog_reader
+            .get_statistics(context.txn_id, table_id)?
+        else {
             return Ok(());
         };
         stats
             .label_cardinality
             .insert(label.to_owned(), table_stats.row_count);
-        if let Some(table) = self.catalog_reader.get_table_by_id(context.txn_id, table_id)? {
+        if let Some(table) = self
+            .catalog_reader
+            .get_table_by_id(context.txn_id, table_id)?
+        {
             for column in &table.columns {
                 if let Some(ndistinct) = column_ndistinct(&table_stats, column.column_id) {
                     stats
@@ -631,7 +643,9 @@ impl Executor {
         table_id_hint: Option<RelationId>,
         stats: &mut GraphStats,
     ) -> DbResult<()> {
-        let descriptor = self.catalog_reader.get_edge_label(context.txn_id, rel_type)?;
+        let descriptor = self
+            .catalog_reader
+            .get_edge_label(context.txn_id, rel_type)?;
         if let Some(descriptor) = &descriptor {
             stats.edge_endpoints.insert(
                 rel_type.to_owned(),
@@ -645,7 +659,10 @@ impl Executor {
         else {
             return Ok(());
         };
-        let Some(table_stats) = self.catalog_reader.get_statistics(context.txn_id, table_id)? else {
+        let Some(table_stats) = self
+            .catalog_reader
+            .get_statistics(context.txn_id, table_id)?
+        else {
             return Ok(());
         };
         stats
@@ -654,7 +671,10 @@ impl Executor {
         let Some(endpoints) = descriptor.as_ref().and_then(|d| d.endpoints.as_ref()) else {
             return Ok(());
         };
-        let Some(table) = self.catalog_reader.get_table_by_id(context.txn_id, table_id)? else {
+        let Some(table) = self
+            .catalog_reader
+            .get_table_by_id(context.txn_id, table_id)?
+        else {
             return Ok(());
         };
         let row_count = table_stats.row_count as f64;
@@ -810,7 +830,8 @@ impl Executor {
         {
             return Ok(Some(Vec::new()));
         }
-        let end_node_candidate_ids = self.collect_static_node_candidate_id_keys(context, end_node)?;
+        let end_node_candidate_ids =
+            self.collect_static_node_candidate_id_keys(context, end_node)?;
         if end_node_candidate_ids
             .as_ref()
             .is_some_and(HashSet::is_empty)
@@ -854,11 +875,8 @@ impl Executor {
                 continue;
             }
 
-            let compat_row = Arc::new(self.compat_scan_row(
-                &record,
-                include_oid_system_column,
-                Some(table_id),
-            ));
+            let compat_row =
+                Arc::new(self.compat_scan_row(&record, include_oid_system_column, Some(table_id)));
             let raw_row = Arc::new(record.row);
 
             for base_binding in input_bindings {
@@ -883,12 +901,8 @@ impl Executor {
                     .cloned()
                     .unwrap_or(Value::Null);
                 let (start_node_id, end_node_id) = match rel.direction {
-                    aiondb_plan::graph::CypherRelDirection::Outgoing => {
-                        (source_id, target_id)
-                    }
-                    aiondb_plan::graph::CypherRelDirection::Incoming => {
-                        (target_id, source_id)
-                    }
+                    aiondb_plan::graph::CypherRelDirection::Outgoing => (source_id, target_id),
+                    aiondb_plan::graph::CypherRelDirection::Incoming => (target_id, source_id),
                     aiondb_plan::graph::CypherRelDirection::Both => unreachable!(),
                 };
                 let Some(start_node_key) = build_hash_key(&start_node_id).ok() else {
@@ -928,7 +942,8 @@ impl Executor {
                     "__edge_next_node_id__".to_owned(),
                     edge_marker_node(start_node_id),
                 );
-                let mut first = self.match_node(context, start_node, vec![seeded], runtime_cache)?;
+                let mut first =
+                    self.match_node(context, start_node, vec![seeded], runtime_cache)?;
                 // Move `end_node_id` into the last binding's marker rather
                 // than cloning it for every binding.
                 let mut iter = first.iter_mut();
@@ -1133,18 +1148,15 @@ impl Executor {
                 .map(|node_key| (rel_table_id, node_key, is_outgoing));
             let neighbor_ids = match cache_key {
                 Some(key) => {
-                    if let Some(neighbor_ids) =
-                        runtime_cache.adjacency_neighbor_cache.get(&key)
-                    {
+                    if let Some(neighbor_ids) = runtime_cache.adjacency_neighbor_cache.get(&key) {
                         Arc::clone(neighbor_ids)
                     } else {
-                        let neighbor_ids =
-                            Arc::new(self.fast_graph_adjacency_neighbors_cached(
-                                context,
-                                rel_table_id,
-                                &current_id,
-                                is_outgoing,
-                            )?);
+                        let neighbor_ids = Arc::new(self.fast_graph_adjacency_neighbors_cached(
+                            context,
+                            rel_table_id,
+                            &current_id,
+                            is_outgoing,
+                        )?);
                         // Move `key` into the cache instead of cloning it.
                         runtime_cache
                             .adjacency_neighbor_cache
@@ -1638,11 +1650,7 @@ impl Executor {
                     u64::try_from(combined_bindings.len()).unwrap_or(u64::MAX),
                 )?;
                 context.record_graph_profile_elapsed_nanos(
-                    &graph_access_pattern_profile_time_key(
-                        clause_label,
-                        clause_index,
-                        pattern_idx,
-                    ),
+                    &graph_access_pattern_profile_time_key(clause_label, clause_index, pattern_idx),
                     u64::try_from(pattern_started_at.elapsed().as_nanos()).unwrap_or(u64::MAX),
                 )?;
                 if combined_bindings.is_empty() {
@@ -1756,7 +1764,15 @@ impl Executor {
         if let Some(ref func) = pattern.path_function {
             return self
                 .match_shortest_path(context, pattern, *func, bindings)
-                .map(|bindings| (bindings, "path_function", "path_function_dispatch", None, None));
+                .map(|bindings| {
+                    (
+                        bindings,
+                        "path_function",
+                        "path_function_dispatch",
+                        None,
+                        None,
+                    )
+                });
         }
 
         if let Some(bindings) = self.try_match_pattern_relation_seeded(
@@ -1824,7 +1840,13 @@ impl Executor {
                 }
             }
             if bindings.is_empty() {
-                return Ok((bindings, "left_to_right_node_seed", "left_to_right_walk", None, None));
+                return Ok((
+                    bindings,
+                    "left_to_right_node_seed",
+                    "left_to_right_walk",
+                    None,
+                    None,
+                ));
             }
             if i < pattern.relationships.len() {
                 let rel = &pattern.relationships[i];
@@ -1859,11 +1881,23 @@ impl Executor {
                     compact_graph_binding_node_payloads(binding);
                 }
                 if bindings.is_empty() {
-                    return Ok((bindings, "left_to_right_node_seed", "left_to_right_walk", None, None));
+                    return Ok((
+                        bindings,
+                        "left_to_right_node_seed",
+                        "left_to_right_walk",
+                        None,
+                        None,
+                    ));
                 }
             }
         }
-        Ok((bindings, "left_to_right_node_seed", "left_to_right_walk", None, None))
+        Ok((
+            bindings,
+            "left_to_right_node_seed",
+            "left_to_right_walk",
+            None,
+            None,
+        ))
     }
 
     fn match_pattern_pivoted(

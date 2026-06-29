@@ -44,7 +44,10 @@ pub(in crate::executor) fn extract_start_id_literal(
     }
 }
 
-pub(in crate::executor) fn extract_exact_id_equality(expr: &TypedExpr, variable: &str) -> Option<Value> {
+pub(in crate::executor) fn extract_exact_id_equality(
+    expr: &TypedExpr,
+    variable: &str,
+) -> Option<Value> {
     let TypedExprKind::BinaryEq { left, right } = &expr.kind else {
         return None;
     };
@@ -289,7 +292,9 @@ impl<'a> GraphFilterConjunct<'a> {
     }
 }
 
-pub(in crate::executor) fn build_graph_filter_conjuncts(filter: &TypedExpr) -> Vec<GraphFilterConjunct<'_>> {
+pub(in crate::executor) fn build_graph_filter_conjuncts(
+    filter: &TypedExpr,
+) -> Vec<GraphFilterConjunct<'_>> {
     let mut conjuncts = Vec::new();
     collect_graph_filter_conjuncts(filter, &mut conjuncts);
     conjuncts
@@ -354,7 +359,10 @@ pub(in crate::executor) fn cypher_query_binding_reduction(
     }
 }
 
-pub(in crate::executor) fn collect_referenced_graph_variables(expr: &TypedExpr, vars: &mut HashSet<String>) -> bool {
+pub(in crate::executor) fn collect_referenced_graph_variables(
+    expr: &TypedExpr,
+    vars: &mut HashSet<String>,
+) -> bool {
     match &expr.kind {
         TypedExprKind::Literal(_) | TypedExprKind::NextValue { .. } => true,
         TypedExprKind::ColumnRef { name, .. } | TypedExprKind::OuterColumnRef { name, .. } => {
@@ -517,7 +525,9 @@ pub(in crate::executor) fn collect_pattern_comprehension_imported_variables(
     true
 }
 
-pub(in crate::executor) fn exact_column_literal_equality(expr: &TypedExpr) -> Option<(&str, Value)> {
+pub(in crate::executor) fn exact_column_literal_equality(
+    expr: &TypedExpr,
+) -> Option<(&str, Value)> {
     let TypedExprKind::BinaryEq { left, right } = &expr.kind else {
         return None;
     };
@@ -615,7 +625,10 @@ pub(in crate::executor) fn exact_variable_column_literal_range(
         .then_some((column.to_owned(), lower, upper))
 }
 
-pub(in crate::executor) fn exact_named_column_literal_equality(expr: &TypedExpr, expected_name: &str) -> Option<Value> {
+pub(in crate::executor) fn exact_named_column_literal_equality(
+    expr: &TypedExpr,
+    expected_name: &str,
+) -> Option<Value> {
     let (name, value) = exact_column_literal_equality(expr)?;
     name.eq_ignore_ascii_case(expected_name).then_some(value)
 }
@@ -651,7 +664,10 @@ pub(in crate::executor) fn exact_variable_column_literal_gt(
     Some((column.to_owned(), value.clone()))
 }
 
-pub(in crate::executor) fn exact_named_column_literal_gt(expr: &TypedExpr, expected_name: &str) -> Option<Value> {
+pub(in crate::executor) fn exact_named_column_literal_gt(
+    expr: &TypedExpr,
+    expected_name: &str,
+) -> Option<Value> {
     let TypedExprKind::BinaryGt { left, right } = &expr.kind else {
         return None;
     };
@@ -667,7 +683,11 @@ pub(in crate::executor) fn exact_named_column_literal_gt(expr: &TypedExpr, expec
     Some(value.clone())
 }
 
-pub(in crate::executor) fn is_column_column_inequality(expr: &TypedExpr, left_name: &str, right_name: &str) -> bool {
+pub(in crate::executor) fn is_column_column_inequality(
+    expr: &TypedExpr,
+    left_name: &str,
+    right_name: &str,
+) -> bool {
     let TypedExprKind::BinaryNe { left, right } = &expr.kind else {
         return false;
     };
@@ -786,7 +806,11 @@ pub(in crate::executor) fn extract_hybrid_deep_graph_vector_filter(
     })
 }
 
-pub(in crate::executor) fn is_column_column_equality(expr: &TypedExpr, left_name: &str, right_name: &str) -> bool {
+pub(in crate::executor) fn is_column_column_equality(
+    expr: &TypedExpr,
+    left_name: &str,
+    right_name: &str,
+) -> bool {
     let TypedExprKind::BinaryEq { left, right } = &expr.kind else {
         return false;
     };
@@ -830,12 +854,19 @@ pub(in crate::executor) fn extract_l2_distance_threshold(
     Some((literal_vector_f64(value)?, threshold))
 }
 
-pub(in crate::executor) fn is_l2_distance_expr_or_alias(expr: &TypedExpr, target_variable: &str, alias: &str) -> bool {
+pub(in crate::executor) fn is_l2_distance_expr_or_alias(
+    expr: &TypedExpr,
+    target_variable: &str,
+    alias: &str,
+) -> bool {
     column_ref_name(expr).is_some_and(|name| name.eq_ignore_ascii_case(alias))
         || is_l2_distance_expr_for_variable(expr, target_variable)
 }
 
-pub(in crate::executor) fn is_l2_distance_expr_for_variable(expr: &TypedExpr, target_variable: &str) -> bool {
+pub(in crate::executor) fn is_l2_distance_expr_for_variable(
+    expr: &TypedExpr,
+    target_variable: &str,
+) -> bool {
     let TypedExprKind::ScalarFunction { func, args } = &expr.kind else {
         return false;
     };
@@ -932,7 +963,10 @@ pub(in crate::executor) fn node_has_filter_constraints(node: &CypherNodePattern)
     !node.properties.is_empty() || node.index_scan.is_some() || !node.range_pushdown.is_empty()
 }
 
-pub(in crate::executor) fn ascending_order_by_matches_column(order_by: &[SortExpr], expected: &str) -> bool {
+pub(in crate::executor) fn ascending_order_by_matches_column(
+    order_by: &[SortExpr],
+    expected: &str,
+) -> bool {
     order_by
         .iter()
         .all(|sort| !sort.descending && column_ref_name(&sort.expr) == Some(expected))

@@ -235,11 +235,7 @@ mod tests {
         // bytes. Confirm that the linear scan still rejects partial
         // matches with the Unknown error, not e.g. a delayed answer.
         let s = BootstrapTokenStore::new();
-        s.issue(
-            "AAAAA-BBBBB-CCCCC-DDDDD",
-            Duration::from_secs(60),
-            vec![],
-        );
+        s.issue("AAAAA-BBBBB-CCCCC-DDDDD", Duration::from_secs(60), vec![]);
         for candidate in ["A", "AAAAA", "AAAAA-BBBBB-CCCCC-DDDD"] {
             assert_eq!(
                 s.redeem(candidate, "n", None).unwrap_err(),

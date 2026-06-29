@@ -3604,8 +3604,7 @@ impl Executor {
                                     // Compare via the borrowed key first; only
                                     // clone when this record will actually be
                                     // inserted into the Top-K heap.
-                                    let key_ref =
-                                        record.row.values.first().unwrap_or(&Value::Null);
+                                    let key_ref = record.row.values.first().unwrap_or(&Value::Null);
                                     if top.len() == top_bound {
                                         let worst = &top[top_bound - 1];
                                         let cmp = compare_sort_values(

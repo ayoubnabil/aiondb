@@ -216,7 +216,9 @@ impl Planner {
                         TypedExpr::array_construct(
                             imported_vars
                                 .into_iter()
-                                .map(|name| TypedExpr::literal(Value::Text(name), DataType::Text, false))
+                                .map(|name| {
+                                    TypedExpr::literal(Value::Text(name), DataType::Text, false)
+                                })
                                 .collect(),
                             DataType::Text,
                             false,
@@ -1268,8 +1270,11 @@ impl Planner {
         };
 
         let tc_expr = |expr: &Expr| -> DbResult<aiondb_plan::TypedExpr> {
-            self.logical_builder
-                .cypher_expr_to_typed_with_subqueries(expr, self.catalog.as_ref(), txn_id)
+            self.logical_builder.cypher_expr_to_typed_with_subqueries(
+                expr,
+                self.catalog.as_ref(),
+                txn_id,
+            )
         };
 
         let mut body = Vec::with_capacity(foreach.body.len());
