@@ -51,7 +51,7 @@ resolver = "2"
 [workspace.package]
 edition = "2021"
 rust-version = "1.75"
-version = "0.1.0"
+version = "0.5.0"
 license = "BUSL-1.1"
 authors = ["AYOUB NABIL BOUBAGRAT <ayoub4kk@gmail.com>"]
 homepage = "https://aiondb.xyz/"

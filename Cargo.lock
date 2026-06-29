@@ -25,7 +25,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-admission"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "tokio",
@@ -34,7 +34,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-api"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-engine",
@@ -43,7 +43,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-auth-audit"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-config",
  "aiondb-core",
@@ -54,7 +54,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-buffer-pool"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "parking_lot",
@@ -64,7 +64,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-catalog"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "serde",
@@ -72,7 +72,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-catalog-store"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -85,7 +85,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-cluster"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-admission",
  "aiondb-core",
@@ -102,7 +102,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-config"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-shard",
@@ -111,7 +111,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-core"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "half",
  "serde",
@@ -121,7 +121,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-distrib"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-admission",
  "aiondb-cluster",
@@ -138,7 +138,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-embedded"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-config",
  "aiondb-engine",
@@ -148,7 +148,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-engine"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-auth-audit",
  "aiondb-catalog",
@@ -189,7 +189,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-eval"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-extension",
@@ -208,7 +208,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-executor"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-cluster",
@@ -236,7 +236,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-extension"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "getrandom 0.3.4",
@@ -246,7 +246,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-fragment-transport"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-executor",
@@ -263,7 +263,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-gpu"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-vector",
@@ -276,7 +276,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-graph"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -288,7 +288,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-graph-api"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "serde",
@@ -296,11 +296,11 @@ dependencies = [
 
 [[package]]
 name = "aiondb-graph-cbo"
-version = "0.1.0"
+version = "0.5.0"
 
 [[package]]
 name = "aiondb-graph-projection"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-graph",
@@ -312,7 +312,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-ha"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "hmac",
@@ -326,7 +326,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-integrity"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-config",
  "aiondb-embedded",
@@ -337,7 +337,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-optimizer"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -349,14 +349,14 @@ dependencies = [
 
 [[package]]
 name = "aiondb-parser"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
 ]
 
 [[package]]
 name = "aiondb-pg-compat"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -368,7 +368,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-pg-syntax"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-eval",
@@ -377,7 +377,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-pgwire"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-cluster",
  "aiondb-config",
@@ -404,7 +404,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-plan"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-cluster",
@@ -415,7 +415,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-planner"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -430,7 +430,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-plpgsql"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-eval",
@@ -438,7 +438,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-replication"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-ha",
@@ -458,7 +458,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-schema-bridge"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -467,7 +467,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-security"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "base64",
@@ -482,7 +482,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-server"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-cluster",
  "aiondb-config",
@@ -508,7 +508,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-shard"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-graph-api",
@@ -526,7 +526,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-sqllogictest"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-embedded",
  "aiondb-engine",
@@ -537,7 +537,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-storage-api"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-graph-api",
@@ -547,7 +547,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-storage-engine"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-buffer-pool",
  "aiondb-core",
@@ -567,7 +567,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-test-kit"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-embedded",
@@ -580,7 +580,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-tx"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-ha",
@@ -594,7 +594,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-vector"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-catalog",
  "aiondb-core",
@@ -605,7 +605,7 @@ dependencies = [
 
 [[package]]
 name = "aiondb-wal"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-core",
  "aiondb-storage-api",
@@ -3471,7 +3471,7 @@ checksum = "3ae8337f8a065cfc972643663ea4279e04e7256de865aa66fe25cec5fb912d3f"
 
 [[package]]
 name = "xtask"
-version = "0.1.0"
+version = "0.5.0"
 dependencies = [
  "aiondb-engine",
  "aiondb-pgwire",
