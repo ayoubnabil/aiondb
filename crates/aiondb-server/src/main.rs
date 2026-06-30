@@ -140,9 +140,13 @@ const SERVER_MIN_INTER_NODE_AUTH_TOKEN_BYTES: usize = 32;
 const SERVER_MIN_PASSWORD_LENGTH: usize = 12;
 // `aiondb init` credentials must satisfy the server password baseline.
 const _: () = assert!(INIT_BOOTSTRAP_PASSWORD_LENGTH >= SERVER_MIN_PASSWORD_LENGTH);
-const SERVER_DEFAULT_MAX_SESSION_IDLE_TIMEOUT: Duration = Duration::from_mins(15);
-const SERVER_DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_hours(4);
-const SERVER_DEFAULT_MAX_TRANSACTION_IDLE_TIMEOUT: Duration = Duration::from_mins(10);
+// `Duration::from_mins`/`from_hours` needs Rust 1.91 (MSRV is 1.75).
+#[allow(clippy::duration_suboptimal_units)]
+const SERVER_DEFAULT_MAX_SESSION_IDLE_TIMEOUT: Duration = Duration::from_secs(15 * 60);
+#[allow(clippy::duration_suboptimal_units)]
+const SERVER_DEFAULT_MAX_SESSION_LIFETIME: Duration = Duration::from_secs(4 * 60 * 60);
+#[allow(clippy::duration_suboptimal_units)]
+const SERVER_DEFAULT_MAX_TRANSACTION_IDLE_TIMEOUT: Duration = Duration::from_secs(10 * 60);
 const SERVER_DEFAULT_MAX_SESSIONS_PER_ROLE: u32 = 50;
 
 #[derive(Debug, Default)]
@@ -1838,7 +1842,8 @@ fn generate_bootstrap_password() -> Result<String, getrandom::Error> {
         let j = random_index(i + 1)?;
         chars.swap(i, j);
     }
-    Ok(String::from_utf8(chars).expect("password charset is ASCII"))
+    // Charset bytes are all ASCII, so the u8 -> char mapping is lossless.
+    Ok(chars.into_iter().map(char::from).collect())
 }
 
 struct InitOutcome {

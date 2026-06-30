@@ -73,8 +73,7 @@ const MAX_BATCH_BYTES: usize = 1024 * 1024; // 1 MiB
 ///
 /// Keeps memory usage bounded when parsing untrusted network input.
 const MAX_REPLICATION_MESSAGE_PAYLOAD_BYTES: usize = 8 * 1024 * 1024;
-// `Duration::from_mins` would satisfy clippy but needs Rust 1.91 (MSRV is 1.75).
-#[allow(clippy::duration_suboptimal_units)]
+#[allow(clippy::duration_suboptimal_units)] // needs Rust 1.91 (MSRV is 1.75)
 const MAX_SYNC_COMMIT_WAIT_CHUNK: Duration = Duration::from_secs(60);
 
 // ---------------------------------------------------------------------------
