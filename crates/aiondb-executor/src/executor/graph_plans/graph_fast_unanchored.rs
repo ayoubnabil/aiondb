@@ -498,16 +498,20 @@ impl Executor {
                     CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
                     CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
                 ) => {
-                    let (first_src, first_tgt) = match first_rel.direction {
-                        CypherRelDirection::Outgoing => (&first.nodes[0], &first.nodes[1]),
-                        CypherRelDirection::Incoming => (&first.nodes[1], &first.nodes[0]),
-                        CypherRelDirection::Both => unreachable!(),
-                    };
-                    let (second_src, second_tgt) = match second_rel.direction {
-                        CypherRelDirection::Outgoing => (&second.nodes[0], &second.nodes[1]),
-                        CypherRelDirection::Incoming => (&second.nodes[1], &second.nodes[0]),
-                        CypherRelDirection::Both => unreachable!(),
-                    };
+                    // The enclosing arm already restricts both directions to
+                    // Outgoing | Incoming, so a two-way if covers every case.
+                    let (first_src, first_tgt) =
+                        if matches!(first_rel.direction, CypherRelDirection::Outgoing) {
+                            (&first.nodes[0], &first.nodes[1])
+                        } else {
+                            (&first.nodes[1], &first.nodes[0])
+                        };
+                    let (second_src, second_tgt) =
+                        if matches!(second_rel.direction, CypherRelDirection::Outgoing) {
+                            (&second.nodes[0], &second.nodes[1])
+                        } else {
+                            (&second.nodes[1], &second.nodes[0])
+                        };
                     let (
                         Some(src_var),
                         Some(first_tgt_var),
@@ -828,16 +832,20 @@ impl Executor {
                     CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
                     CypherRelDirection::Outgoing | CypherRelDirection::Incoming,
                 ) => {
-                    let (first_src, first_tgt) = match first_rel.direction {
-                        CypherRelDirection::Outgoing => (&first.nodes[0], &first.nodes[1]),
-                        CypherRelDirection::Incoming => (&first.nodes[1], &first.nodes[0]),
-                        CypherRelDirection::Both => unreachable!(),
-                    };
-                    let (second_src, second_tgt) = match second_rel.direction {
-                        CypherRelDirection::Outgoing => (&second.nodes[0], &second.nodes[1]),
-                        CypherRelDirection::Incoming => (&second.nodes[1], &second.nodes[0]),
-                        CypherRelDirection::Both => unreachable!(),
-                    };
+                    // The enclosing arm already restricts both directions to
+                    // Outgoing | Incoming, so a two-way if covers every case.
+                    let (first_src, first_tgt) =
+                        if matches!(first_rel.direction, CypherRelDirection::Outgoing) {
+                            (&first.nodes[0], &first.nodes[1])
+                        } else {
+                            (&first.nodes[1], &first.nodes[0])
+                        };
+                    let (second_src, second_tgt) =
+                        if matches!(second_rel.direction, CypherRelDirection::Outgoing) {
+                            (&second.nodes[0], &second.nodes[1])
+                        } else {
+                            (&second.nodes[1], &second.nodes[0])
+                        };
                     let (
                         Some(src_var),
                         Some(first_tgt_var),

@@ -5,7 +5,7 @@ use std::{
     time::Instant,
 };
 
-use aiondb_core::{DbResult, RelationId, Value};
+use aiondb_core::{DbError, DbResult, RelationId, Value};
 use aiondb_eval::{build_hash_key, ValueHashKey};
 use aiondb_optimizer::graph_optimizer::{GraphOptimizer, GraphStats};
 use aiondb_plan::graph::{
@@ -903,7 +903,11 @@ impl Executor {
                 let (start_node_id, end_node_id) = match rel.direction {
                     aiondb_plan::graph::CypherRelDirection::Outgoing => (source_id, target_id),
                     aiondb_plan::graph::CypherRelDirection::Incoming => (target_id, source_id),
-                    aiondb_plan::graph::CypherRelDirection::Both => unreachable!(),
+                    aiondb_plan::graph::CypherRelDirection::Both => {
+                        return Err(DbError::internal(
+                            "undirected relationship reached the directed relation-seeded path",
+                        ));
+                    }
                 };
                 let Some(start_node_key) = build_hash_key(&start_node_id).ok() else {
                     continue;

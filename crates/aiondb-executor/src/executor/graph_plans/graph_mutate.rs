@@ -1016,7 +1016,9 @@ impl Executor {
             {
                 let template = &aggregate_templates[0];
                 let AggKind::CountExpr(inner) = &template.kind else {
-                    unreachable!();
+                    return Err(DbError::internal(
+                        "distinct COUNT fast path lost its aggregate expression",
+                    ));
                 };
                 if matches!(
                     binding_reduction,

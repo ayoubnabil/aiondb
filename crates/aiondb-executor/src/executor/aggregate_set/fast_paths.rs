@@ -1996,7 +1996,11 @@ impl Executor {
                             Value::Int(i32::try_from(group.group_key).unwrap_or(i32::MAX))
                         }
                         aiondb_core::DataType::BigInt => Value::BigInt(group.group_key),
-                        _ => unreachable!("group column type guarded above"),
+                        _ => {
+                            return Err(DbError::internal(
+                                "fast aggregate group column is neither INT nor BIGINT",
+                            ));
+                        }
                     },
                     FastSlot::CountStar => Value::BigInt(group.counts[slot_idx]),
                     FastSlot::Sum { .. } => {
@@ -2015,7 +2019,11 @@ impl Executor {
                                 aiondb_core::DataType::BigInt => {
                                     Value::BigInt(group.sums[slot_idx])
                                 }
-                                _ => unreachable!("agg column type guarded above"),
+                                _ => {
+                                    return Err(DbError::internal(
+                                        "fast aggregate input column is neither INT nor BIGINT",
+                                    ));
+                                }
                             }
                         } else {
                             Value::Null
