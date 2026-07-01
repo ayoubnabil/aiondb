@@ -11,7 +11,7 @@ use std::fs::{self, File, OpenOptions};
 use std::io::{Read, Seek, SeekFrom, Write};
 use std::path::{Path, PathBuf};
 
-use parking_lot::RwLock;
+use parking_lot::{Mutex, RwLock};
 
 use aiondb_core::checksum::compute_crc32c;
 
@@ -138,6 +138,11 @@ pub struct FilePageStore {
     base_dir: PathBuf,
     /// Cached file handles keyed by `relation_id`.
     files: RwLock<FileHandleCache>,
+    /// Serializes the FPW journal write -> page write -> checksum -> journal
+    /// clear sequence. The journal has a single slot, so a concurrent writer
+    /// must never overwrite or clear another page's pending record while that
+    /// page write is still in flight.
+    fpw_serial: Mutex<()>,
     sync_each_write: bool,
 }
 
@@ -182,6 +187,7 @@ impl FilePageStore {
         let store = Self {
             base_dir,
             files: RwLock::new(FileHandleCache::new(max_open_files)),
+            fpw_serial: Mutex::new(()),
             sync_each_write: true,
         };
         store.recover_fpw_journal_if_present()?;
@@ -388,6 +394,27 @@ impl FilePageStore {
         let path = self.file_path(relation_id);
         files.open_file(&path, relation_id)
     }
+
+    /// A read outside the written extent of a relation returns zeroes only for
+    /// pages that were never durably written. If a checksum entry exists for
+    /// the page, the page data was written and synced before, so its absence
+    /// is data loss and must surface as corruption instead of silent zeroes.
+    fn zeroed_or_lost_page(
+        &self,
+        page_id: PageId,
+        reason: &str,
+    ) -> std::io::Result<[u8; PAGE_SIZE]> {
+        if self.read_page_checksum(page_id)?.is_some() {
+            return Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                format!(
+                    "lost page detected for relation {} page {}: {reason} but a page checksum exists",
+                    page_id.relation_id, page_id.page_number
+                ),
+            ));
+        }
+        Ok([0u8; PAGE_SIZE])
+    }
 }
 
 fn read_fpw_journal_record(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
@@ -481,7 +508,7 @@ impl PageStore for FilePageStore {
     fn read_page(&self, page_id: PageId) -> std::io::Result<[u8; PAGE_SIZE]> {
         let path = self.file_path(page_id.relation_id);
         if !path.exists() {
-            return Ok([0u8; PAGE_SIZE]);
+            return self.zeroed_or_lost_page(page_id, "relation file is missing");
         }
         let mut files = self.files.write();
         let file = self.open_file(&mut files, page_id.relation_id)?;
@@ -494,9 +521,11 @@ impl PageStore for FilePageStore {
             })?;
         let file_len = file.metadata()?.len();
 
-        // If the page is beyond the end of the file, return a zeroed page.
+        // If the page is beyond the end of the file, return a zeroed page
+        // unless the page was durably written before (checksum on record).
         if offset >= file_len {
-            return Ok([0u8; PAGE_SIZE]);
+            drop(files);
+            return self.zeroed_or_lost_page(page_id, "page lies beyond end of relation file");
         }
 
         let available = file_len.saturating_sub(offset);
@@ -535,6 +564,12 @@ impl PageStore for FilePageStore {
     }
 
     fn write_page(&self, page_id: PageId, data: &[u8; PAGE_SIZE]) -> std::io::Result<()> {
+        // The single-slot FPW journal only protects the page whose record it
+        // currently holds: the journal write, the page write, the checksum
+        // update and the journal clear must run as one unit or a concurrent
+        // writer would replace/remove the pending record and leave this page
+        // exposed to torn writes on crash.
+        let _fpw_guard = self.sync_each_write.then(|| self.fpw_serial.lock());
         if self.sync_each_write {
             self.write_fpw_journal_record(page_id, data)?;
         }
@@ -616,15 +651,18 @@ impl PageStore for FilePageStore {
             files.access_order.retain(|id| *id != relation_id);
         }
 
-        let data_path = self.file_path(relation_id);
-        match fs::remove_file(&data_path) {
+        // Remove the checksum sidecar before the data file: a crash between
+        // the two removals must not leave checksums for a missing data file,
+        // which reads would report as lost pages.
+        let checksum_path = self.checksum_file_path(relation_id);
+        match fs::remove_file(&checksum_path) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => return Err(err),
         }
 
-        let checksum_path = self.checksum_file_path(relation_id);
-        match fs::remove_file(&checksum_path) {
+        let data_path = self.file_path(relation_id);
+        match fs::remove_file(&data_path) {
             Ok(()) => {}
             Err(err) if err.kind() == std::io::ErrorKind::NotFound => {}
             Err(err) => return Err(err),
@@ -987,6 +1025,98 @@ mod tests {
 
         store.write_page(pid(1, 0), &data).unwrap();
         assert_eq!(store.read_page(pid(1, 0)).unwrap()[0], 0xA5);
+    }
+
+    #[test]
+    fn concurrent_write_pages_serialize_fpw_journal() {
+        use std::sync::Arc;
+
+        let tmp = tempfile::TempDir::new().unwrap();
+        let store = Arc::new(FilePageStore::new(tmp.path()).unwrap());
+
+        let mut handles = Vec::new();
+        for thread_id in 0u64..4 {
+            let store = Arc::clone(&store);
+            handles.push(std::thread::spawn(move || {
+                for page in 0u64..8 {
+                    let mut data = [0u8; PAGE_SIZE];
+                    data[0] = thread_id as u8 + 1;
+                    data[1] = page as u8;
+                    store.write_page(pid(thread_id + 1, page), &data).unwrap();
+                }
+            }));
+        }
+        for handle in handles {
+            handle.join().unwrap();
+        }
+
+        for thread_id in 0u64..4 {
+            for page in 0u64..8 {
+                let loaded = store.read_page(pid(thread_id + 1, page)).unwrap();
+                assert_eq!(loaded[0], thread_id as u8 + 1);
+                assert_eq!(loaded[1], page as u8);
+            }
+        }
+        assert!(
+            !tmp.path().join(FPW_JOURNAL_FILENAME).exists(),
+            "no pending FPW record must remain after all writes complete"
+        );
+    }
+
+    #[test]
+    fn read_page_surfaces_lost_relation_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let store = FilePageStore::new(tmp.path()).unwrap();
+
+        let mut data = [0u8; PAGE_SIZE];
+        data[0] = 0x77;
+        store.write_page(pid(1, 0), &data).unwrap();
+
+        std::fs::remove_file(tmp.path().join("data_000001.db")).unwrap();
+
+        let err = store
+            .read_page(pid(1, 0))
+            .expect_err("a durably written page must not silently read as zeroes");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("lost page detected"));
+    }
+
+    #[test]
+    fn read_page_surfaces_truncated_relation_file() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let store = FilePageStore::new(tmp.path()).unwrap();
+
+        for page in 0u64..2 {
+            let mut data = [0u8; PAGE_SIZE];
+            data[0] = page as u8 + 1;
+            store.write_page(pid(1, page), &data).unwrap();
+        }
+
+        let file = OpenOptions::new()
+            .write(true)
+            .open(tmp.path().join("data_000001.db"))
+            .unwrap();
+        file.set_len(page_size_u64()).unwrap();
+
+        let err = store
+            .read_page(pid(1, 1))
+            .expect_err("a truncated-away page must not silently read as zeroes");
+        assert_eq!(err.kind(), std::io::ErrorKind::InvalidData);
+        assert!(err.to_string().contains("lost page detected"));
+    }
+
+    #[test]
+    fn reset_relation_clears_checksums_so_reads_return_zeroes() {
+        let tmp = tempfile::TempDir::new().unwrap();
+        let store = FilePageStore::new(tmp.path()).unwrap();
+
+        let mut data = [0u8; PAGE_SIZE];
+        data[0] = 0x33;
+        store.write_page(pid(1, 0), &data).unwrap();
+        store.reset_relation(1).unwrap();
+
+        let loaded = store.read_page(pid(1, 0)).unwrap();
+        assert!(loaded.iter().all(|&b| b == 0));
     }
 
     #[test]
