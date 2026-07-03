@@ -20,6 +20,7 @@ pub struct IndexUpdateSet {
     pub(super) btree_index_ids: BTreeSet<IndexId>,
     pub(super) btree_unique_index_ids: BTreeSet<IndexId>,
     pub(super) hnsw_index_ids: BTreeSet<IndexId>,
+    pub(super) ivf_index_ids: BTreeSet<IndexId>,
     pub(super) gin_index_ids: BTreeSet<IndexId>,
 }
 
@@ -27,6 +28,7 @@ impl IndexUpdateSet {
     pub(super) fn is_empty(&self) -> bool {
         self.btree_index_ids.is_empty()
             && self.hnsw_index_ids.is_empty()
+            && self.ivf_index_ids.is_empty()
             && self.gin_index_ids.is_empty()
     }
 }
@@ -83,6 +85,9 @@ fn btree_table_id(i: &IndexData) -> RelationId {
 }
 fn hnsw_table_id(i: &HnswIndex) -> RelationId {
     i.descriptor.table_id
+}
+fn ivf_table_id(i: &super::IvfFlatIndex) -> RelationId {
+    i.descriptor().table_id
 }
 fn gin_table_id(i: &GinIndex) -> RelationId {
     i.descriptor.table_id
@@ -933,6 +938,54 @@ impl InMemoryStorage {
                 } else {
                     index.remove_tuple(table_descriptor, tuple_id, row)?;
                 }
+            }
+        }
+        // IVF-flat indexes must follow base-table DML like HNSW does, or
+        // scans through them would miss newly inserted rows entirely.
+        let ivf_ids = ids_for_table(&state.ivf_indexes, table_id, ivf_table_id);
+        for index_id in ivf_ids {
+            if let Some(index) = state.ivf_indexes.get_mut(&index_id) {
+                if insert {
+                    index.insert_tuple_or_train(table_descriptor, tuple_id, row)?;
+                } else {
+                    index.remove_tuple(tuple_id);
+                }
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn append_base_ivf_index_entries_for_ids(
+        state: &mut StorageState,
+        table_id: RelationId,
+        table_descriptor: &TableStorageDescriptor,
+        tuple_id: TupleId,
+        row: &Row,
+        index_ids: &BTreeSet<IndexId>,
+    ) -> DbResult<()> {
+        for index_id in index_ids {
+            if let Some(index) = state.ivf_indexes.get_mut(index_id) {
+                if index.descriptor().table_id != table_id {
+                    continue;
+                }
+                index.insert_tuple_or_train(table_descriptor, tuple_id, row)?;
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) fn remove_base_ivf_index_entries_for_ids(
+        state: &mut StorageState,
+        table_id: RelationId,
+        tuple_id: TupleId,
+        index_ids: &BTreeSet<IndexId>,
+    ) -> DbResult<()> {
+        for index_id in index_ids {
+            if let Some(index) = state.ivf_indexes.get_mut(index_id) {
+                if index.descriptor().table_id != table_id {
+                    continue;
+                }
+                index.remove_tuple(tuple_id);
             }
         }
         Ok(())
@@ -2217,6 +2270,15 @@ pub(super) fn indexed_column_update_plan(
         }
     }
 
+    for (index_id, index) in &state.ivf_indexes {
+        if index.descriptor().table_id != table_id {
+            continue;
+        }
+        if index_descriptor_value_changed(&changed_column_ids, &index.descriptor().key_columns) {
+            index_set.ivf_index_ids.insert(*index_id);
+        }
+    }
+
     for (index_id, index) in &state.gin_indexes {
         if index.descriptor.table_id != table_id {
             continue;
@@ -2246,6 +2308,11 @@ pub(super) fn base_insert_index_update_plan(
     for (index_id, index) in &state.hnsw_indexes {
         if index.descriptor.table_id == table_id {
             index_set.hnsw_index_ids.insert(*index_id);
+        }
+    }
+    for (index_id, index) in &state.ivf_indexes {
+        if index.descriptor().table_id == table_id {
+            index_set.ivf_index_ids.insert(*index_id);
         }
     }
     for (index_id, index) in &state.gin_indexes {

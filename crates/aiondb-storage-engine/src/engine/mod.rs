@@ -802,6 +802,9 @@ impl TableWriteSet {
                         .hnsw_index_ids
                         .extend(index_update_set.hnsw_index_ids.iter().copied());
                     existing
+                        .ivf_index_ids
+                        .extend(index_update_set.ivf_index_ids.iter().copied());
+                    existing
                         .gin_index_ids
                         .extend(index_update_set.gin_index_ids.iter().copied());
                 })

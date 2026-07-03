@@ -1915,6 +1915,22 @@ impl StorageDML for InMemoryStorage {
                                 &index_update_set.hnsw_index_ids,
                             )?;
                         }
+                        if !index_update_set.ivf_index_ids.is_empty() {
+                            Self::remove_base_ivf_index_entries_for_ids(
+                                &mut state,
+                                table_id,
+                                tuple_id,
+                                &index_update_set.ivf_index_ids,
+                            )?;
+                            Self::append_base_ivf_index_entries_for_ids(
+                                &mut state,
+                                table_id,
+                                &descriptor,
+                                tuple_id,
+                                &row,
+                                &index_update_set.ivf_index_ids,
+                            )?;
+                        }
                         if !index_update_set.gin_index_ids.is_empty() {
                             Self::append_base_gin_index_entries_for_ids(
                                 &mut state,
@@ -2161,6 +2177,22 @@ impl StorageDML for InMemoryStorage {
                             tuple_id,
                             &row,
                             &index_update_set.hnsw_index_ids,
+                        )?;
+                    }
+                    if !index_update_set.ivf_index_ids.is_empty() {
+                        Self::remove_base_ivf_index_entries_for_ids(
+                            &mut state,
+                            table_id,
+                            tuple_id,
+                            &index_update_set.ivf_index_ids,
+                        )?;
+                        Self::append_base_ivf_index_entries_for_ids(
+                            &mut state,
+                            table_id,
+                            &descriptor,
+                            tuple_id,
+                            &row,
+                            &index_update_set.ivf_index_ids,
                         )?;
                     }
                     if !index_update_set.gin_index_ids.is_empty() {

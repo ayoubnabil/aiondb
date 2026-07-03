@@ -1,10 +1,9 @@
 //! IVF-flat index data structure + build / search routines.
 //!
-//! The full surface (insert / search / stats) is wired through tests
-//! today; the production DDL + DML dispatch paths land in follow-up
-//! commits. `#[allow(dead_code)]` keeps the lint happy until those
-//! wires arrive.
-#![allow(dead_code)]
+//! Wired into the production paths: index builds dispatch from the DDL
+//! layer (`ddl.rs`) and scans from the DML layer (`dml/`). Building an
+//! IVF-flat index inside an explicit transaction is not supported yet;
+//! CREATE INDEX must run in autocommit.
 
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -176,17 +175,21 @@ impl IvfFlatIndex {
         &self.descriptor
     }
 
-    /// Return the active metric.
+    /// Return the active metric. Not consumed by the engine yet.
+    #[allow(dead_code)]
     pub fn metric(&self) -> StoredVectorMetric {
         self.metric
     }
 
-    /// Number of vectors currently indexed.
+    /// Number of vectors currently indexed. Not consumed by the engine yet.
+    #[allow(dead_code)]
     pub fn len(&self) -> usize {
         self.tuple_index.len()
     }
 
-    /// Whether the index has any indexed vectors.
+    /// Whether the index has any indexed vectors. Not consumed by the
+    /// engine yet.
+    #[allow(dead_code)]
     pub fn is_empty(&self) -> bool {
         self.tuple_index.is_empty()
     }
@@ -294,6 +297,23 @@ impl IvfFlatIndex {
         self.lists[list_id].push(ListEntry { tuple_id, vector });
         self.tuple_index.insert(tuple_id, (list_id, position));
         Ok(())
+    }
+
+    /// Insert a row's vector, training the coarse centroids from this
+    /// first vector when the index was built over an empty table. The
+    /// resulting single-list layout is degraded but correct; REINDEX
+    /// VECTOR restores a proper nlist split once the table has data.
+    pub fn insert_tuple_or_train(
+        &mut self,
+        table_descriptor: &TableStorageDescriptor,
+        tuple_id: TupleId,
+        row: &Row,
+    ) -> DbResult<()> {
+        if self.centroids.is_empty() {
+            let vector = self.extract_vector(table_descriptor, row)?;
+            return self.train_and_populate(vec![(tuple_id, vector)]);
+        }
+        self.insert_tuple(table_descriptor, tuple_id, row)
     }
 
     /// Remove a tuple from the index. Cheap because `tuple_index` knows
@@ -455,7 +475,9 @@ impl IvfFlatIndex {
         }
     }
 
-    /// Return cumulative search statistics.
+    /// Return cumulative search statistics. Not exposed through the
+    /// engine observability surface yet (HNSW's counterpart is).
+    #[allow(dead_code)]
     pub fn search_stats_summary(&self) -> IvfFlatSearchStats {
         IvfFlatSearchStats {
             centroids_evaluated: 0,
@@ -1007,6 +1029,58 @@ mod tests {
         opts.nlist = 4;
         opts.nprobe = 0;
         assert!(validate_options(&opts).is_err());
+    }
+
+    #[test]
+    fn insert_after_build_is_found_by_search() {
+        let table = make_table_desc(2);
+        let index_desc = make_index_desc(2, 2);
+        let rows = vec![
+            (TupleId::new(1), make_row(1, vec![0.0, 0.0])),
+            (TupleId::new(2), make_row(2, vec![10.0, 10.0])),
+        ];
+        let mut index = IvfFlatIndex::from_rows_with_options(&index_desc, &table, rows).unwrap();
+
+        index
+            .insert_tuple_or_train(&table, TupleId::new(3), &make_row(3, vec![0.1, 0.1]))
+            .unwrap();
+
+        let (found, _stats) = index.search(&[0.1, 0.1], 1, None).unwrap();
+        assert_eq!(found, vec![TupleId::new(3)]);
+    }
+
+    #[test]
+    fn insert_into_untrained_index_trains_lazily() {
+        let table = make_table_desc(2);
+        let index_desc = make_index_desc(4, 4);
+        let mut index =
+            IvfFlatIndex::from_rows_with_options(&index_desc, &table, Vec::new()).unwrap();
+
+        index
+            .insert_tuple_or_train(&table, TupleId::new(1), &make_row(1, vec![1.0, 2.0]))
+            .unwrap();
+        index
+            .insert_tuple_or_train(&table, TupleId::new(2), &make_row(2, vec![3.0, 4.0]))
+            .unwrap();
+
+        let (found, _stats) = index.search(&[3.0, 4.0], 1, None).unwrap();
+        assert_eq!(found, vec![TupleId::new(2)]);
+    }
+
+    #[test]
+    fn removed_tuple_is_not_returned_by_search() {
+        let table = make_table_desc(2);
+        let index_desc = make_index_desc(2, 2);
+        let rows = vec![
+            (TupleId::new(1), make_row(1, vec![0.0, 0.0])),
+            (TupleId::new(2), make_row(2, vec![10.0, 10.0])),
+        ];
+        let mut index = IvfFlatIndex::from_rows_with_options(&index_desc, &table, rows).unwrap();
+
+        index.remove_tuple(TupleId::new(1));
+
+        let (found, _stats) = index.search(&[0.0, 0.0], 2, None).unwrap();
+        assert_eq!(found, vec![TupleId::new(2)]);
     }
 }
 
