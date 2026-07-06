@@ -708,10 +708,10 @@ pub(crate) struct HnswIndex {
     distance_fn: DistanceFn,
     /// Optional GPU-accelerated batch distance computer for construction.
     pub(crate) batch_distance: Option<std::sync::Arc<dyn aiondb_gpu::BatchDistanceComputer>>,
-    /// Declared quantization kind. `None`, `Binary` are honored by storage;
-    /// `Scalar`/`Product` are remembered for catalog round-trip and a warning
-    /// is emitted at construction time because real encoding requires a
-    /// training phase that is not yet wired into HNSW.
+    /// Declared quantization kind. `None` and `Binary` are honored from the
+    /// first insert; `Scalar`/`Product` quantizers are trained eagerly during
+    /// bulk index builds and lazily once enough vectors accumulate, after
+    /// which existing nodes are backfilled with codes.
     quantization: StoredQuantizationKind,
     /// Binary quantizer, lazily created on the first insert when
     /// `quantization == Binary`. Once set, all subsequent inserts store
@@ -836,10 +836,10 @@ impl HnswIndex {
 
     /// Create a new HNSW index with explicit metric and quantization choice.
     ///
-    /// If `quantization` is not [`StoredQuantizationKind::None`] the storage
-    /// currently falls back to raw `f32` vectors and a `tracing::warn!` is
-    /// emitted. The preference is kept in the catalog for forward
-    /// compatibility.
+    /// `Binary` codes are produced from the first insert. `Scalar`/`Product`
+    /// codes need a training pass: bulk builds train eagerly, incremental
+    /// inserts train lazily once enough vectors accumulate and then backfill
+    /// codes for the existing nodes.
     pub(crate) fn with_options(
         descriptor: IndexStorageDescriptor,
         m: u32,
