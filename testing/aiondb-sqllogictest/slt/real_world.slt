@@ -3,6 +3,8 @@
 # Simule un backend SaaS basique: users, products, orders
 # ============================================================
 
+hash-threshold 0
+
 # --- Schema creation ---
 statement ok
 CREATE TABLE users (

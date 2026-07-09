@@ -805,15 +805,17 @@ fn format_value(v: &Value) -> String {
         Value::Boolean(b) => b.to_string(),
         Value::Int(i) => i.to_string(),
         Value::BigInt(i) => i.to_string(),
-        Value::Real(f) => format_real(f64::from(*f)),
+        Value::Real(f) => format_real_f32(*f),
         Value::Double(f) => format_double(*f),
         Value::Text(s) => s.clone(),
         _ => format!("{v:?}"),
     }
 }
 
-/// Format f64 REAL: use the shortest representation that round-trips.
-fn format_real(f: f64) -> String {
+/// Format f32 REAL at float4 precision. Widening to f64 first would print
+/// the binary expansion noise (49.99f32 -> "49.9900016784668") instead of
+/// the shortest round-trip form PostgreSQL emits for float4.
+fn format_real_f32(f: f32) -> String {
     if f == f.trunc() && f.abs() < 1e18 {
         format!("{int_part}", int_part = f as i64)
     } else {
