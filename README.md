@@ -5,10 +5,10 @@ AionDB is a Rust database. It speaks the PostgreSQL wire protocol, stores
 rows on disk through its own storage engine, and adds vector and graph
 access paths on top of the same catalog.
 
-Status: v0.4. Alpha. Not for production data.
+Status: v0.5. Alpha. Not for production data.
 
-The current development branch is v0.5 (installation, configuration,
-planner performance, release packaging).
+The v0.5 line covers installation, configuration, planner performance
+and release packaging.
 
 
 Quick start

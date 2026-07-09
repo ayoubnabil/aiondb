@@ -2,7 +2,7 @@ name: CI
 
 on:
   push:
-    branches: [main]
+    branches: [main, big-update, "v*"]
   pull_request:
     branches: [main]
   workflow_dispatch:
@@ -28,6 +28,7 @@ jobs:
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4
       - run: python3 scripts/check_github_actions_pins.py
+      - run: python3 scripts/check_version_consistency.py
       - run: python3 scripts/validate_container_profile.py
       - run: docker compose --env-file .env.example config >/dev/null
       - run: docker compose --env-file .env.example -f docker-compose.yml -f docker-compose.build.yml config >/dev/null
@@ -130,6 +131,7 @@ jobs:
       - uses: dtolnay/rust-toolchain@bd41891a8e7f4b8649f6d684415e1a6155fe4e22 # 1.83.0
       - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2
       - run: cargo doc --locked --workspace --no-deps
+      - run: cargo test --locked --workspace --doc
 
   product-surface:
     name: Product Surface
@@ -209,10 +211,10 @@ jobs:
       - uses: Swatinem/rust-cache@9d47c6ad4b02e050fd481d890b2ea34778fd09d6 # v2
       - name: Run pg-regress smoke gate
         run: cargo run --locked -q --manifest-path .pg-regress/Cargo.toml --bin feature-test
-      - name: Run sqllogictest smoke gate
+      - name: Run sqllogictest gate (full corpus)
         env:
           AIONDB_SLT_JOBS: "1"
-        run: cargo run --locked -q -p aiondb-sqllogictest -- --engine aiondb --strict --filter repro_join71 --limit 1 testing/aiondb-sqllogictest/slt
+        run: cargo run --locked -q -p aiondb-sqllogictest -- --engine aiondb --strict testing/aiondb-sqllogictest/slt
 
   ecosystem-compat:
     name: Ecosystem Compat
