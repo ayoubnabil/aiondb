@@ -120,23 +120,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aiondb-distrib"
-version = "0.5.0"
-dependencies = [
- "aiondb-admission",
- "aiondb-cluster",
- "aiondb-core",
- "aiondb-ha",
- "aiondb-replication",
- "aiondb-shard",
- "aiondb-tx",
- "async-trait",
- "serde_json",
- "tempfile",
- "tokio",
-]
-
-[[package]]
 name = "aiondb-embedded"
 version = "0.5.0"
 dependencies = [

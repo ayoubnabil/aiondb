@@ -34,7 +34,6 @@ members = [
     "crates/aiondb-ha",
     "crates/aiondb-shard",
     "crates/aiondb-admission",
-    "crates/aiondb-distrib",
     "crates/aiondb-gpu",
     "crates/aiondb-fragment-transport",
     "crates/aiondb-buffer-pool",
