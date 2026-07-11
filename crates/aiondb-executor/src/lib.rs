@@ -37,7 +37,6 @@ pub mod context;
 pub mod distributed_runtime;
 pub mod executor;
 pub mod result;
-pub mod row_stream;
 pub(crate) mod spill;
 
 pub use context::{ExecutionContext, ParallelScanPartition, SequenceSessionState, SessionSettings};
