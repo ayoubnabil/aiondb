@@ -31,11 +31,8 @@
 //!   process lifetime.
 
 pub mod backoff_planner;
-pub mod clock_skew_detector;
-pub mod commit_pipeline;
 pub mod dist_lock_wait;
 pub mod dist_savepoint;
-pub mod distributed_deadlock;
 pub mod distributed_record;
 pub mod epoch_clock;
 pub mod heartbeat_manager;
@@ -44,8 +41,6 @@ pub mod intent_registry;
 pub mod lifecycle;
 pub mod lock_manager;
 pub mod oracle;
-pub mod pessimistic_locks;
-pub mod pipelined_writes;
 pub mod recovery_coordinator;
 pub mod refresh_request;
 pub mod retry_budget;
@@ -55,7 +50,6 @@ pub mod serializable;
 mod snapshot;
 pub mod timeout_budget;
 pub mod timestamp_cache;
-pub mod two_phase_commit;
 pub mod txn_id_allocator;
 pub mod txn_priority;
 pub mod types;
@@ -63,7 +57,6 @@ pub mod vector_clock;
 pub mod victim_selector;
 mod write_set;
 
-pub use distributed_deadlock::{DeadlockCycle, DistributedDeadlockDetector, WaitEdge};
 pub use distributed_record::{
     DistributedTxnId, DistributedTxnRecord, DistributedTxnRegistry, DistributedTxnStatus, KeySpan,
     TxnTransitionError, DEFAULT_EXPIRATION, DEFAULT_HEARTBEAT_PERIOD,
@@ -80,10 +73,5 @@ pub use lock_manager::{LockManager, NoopLockManager, WaitGraphLockManager};
 pub use oracle::CommitTimestampOracle;
 pub use serializable::{NoopSerializableCoordinator, SerializableCoordinator};
 pub use snapshot::SnapshotOracle;
-pub use two_phase_commit::{
-    CommitOutcome, CoordinatorConfig, ParticipantId, PrepareVote, TwoPhaseCoordinator,
-    TwoPhaseParticipant, DEFAULT_COMMIT_RETRIES, DEFAULT_PREPARE_TIMEOUT,
-    DEFAULT_RETRY_INITIAL_DELAY,
-};
 pub use types::{ActiveTransaction, CommitResult, IsolationLevel, LockMode, Snapshot};
 pub use vector_clock::{CausalityCoordinator, CausalityShardId, CausalityToken};
