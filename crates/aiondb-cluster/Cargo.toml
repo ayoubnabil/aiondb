@@ -15,7 +15,6 @@ tokio = { workspace = true, features = ["sync", "time", "net", "io-util", "rt", 
 tracing = { workspace = true }
 
 [dev-dependencies]
-aiondb-admission = { path = "../aiondb-admission" }
 aiondb-ha = { path = "../aiondb-ha" }
 aiondb-shard = { path = "../aiondb-shard" }
 aiondb-tx = { path = "../aiondb-tx" }

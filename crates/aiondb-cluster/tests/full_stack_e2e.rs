@@ -4,14 +4,12 @@
 //!
 //! 1. Cluster control plane writes (RaftControlPlane).
 //! 2. Replicated KV writes (KvEngine).
-//! 3. Per-tenant rate limiting (aiondb-admission TenantThrottle).
-//! 4. Zone-aware replica ranking (ZoneRouter).
-//! 5. Status snapshot end-to-end JSON.
+//! 3. Zone-aware replica ranking (ZoneRouter).
+//! 4. Status snapshot end-to-end JSON.
 
 use std::sync::Arc;
 use std::time::Duration;
 
-use aiondb_admission::tenant_throttle::{TenantId, TenantThrottle, TenantThrottleConfig};
 use aiondb_cluster::cluster_status::collect_status;
 use aiondb_cluster::node_orchestrator::{NodeOrchestrator, NodeOrchestratorConfig};
 use aiondb_ha::multi_raft::MultiRaftGroupId;
@@ -39,25 +37,14 @@ async fn full_stack_writes_replicate_and_status_reports_healthy() {
     }
     assert_eq!(node.kv.snapshot(g).len(), 10);
 
-    // 3. Tenant throttle.
-    let throttle = TenantThrottle::new(TenantThrottleConfig {
-        default_rate_per_sec: 0.0,
-        default_burst: 3,
-        max_tenants: 10,
-    });
-    assert!(throttle.try_admit(TenantId(7)).unwrap());
-    assert!(throttle.try_admit(TenantId(7)).unwrap());
-    assert!(throttle.try_admit(TenantId(7)).unwrap());
-    assert!(!throttle.try_admit(TenantId(7)).unwrap());
-
-    // 4. Zone routing.
+    // 3. Zone routing.
     let router = ZoneRouter::new();
     router.set_zone(ReplicaId::new(1), "eu-west-1");
     router.set_zone(ReplicaId::new(2), "us-east-1");
     let order = router.rank_for_client("eu-west-1", &[ReplicaId::new(2), ReplicaId::new(1)]);
     assert_eq!(order[0], ReplicaId::new(1));
 
-    // 5. Status snapshot.
+    // 4. Status snapshot.
     let status = collect_status(node.gossip.as_ref(), &node.metrics);
     let json = serde_json::to_string(&status).unwrap();
     assert!(json.contains("\"local_node\""));

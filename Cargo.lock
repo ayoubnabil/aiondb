@@ -24,15 +24,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "aiondb-admission"
-version = "0.5.0"
-dependencies = [
- "aiondb-core",
- "tokio",
- "tracing",
-]
-
-[[package]]
 name = "aiondb-api"
 version = "0.5.0"
 dependencies = [
@@ -87,7 +78,6 @@ dependencies = [
 name = "aiondb-cluster"
 version = "0.5.0"
 dependencies = [
- "aiondb-admission",
  "aiondb-core",
  "aiondb-ha",
  "aiondb-shard",
@@ -482,6 +472,8 @@ dependencies = [
  "getrandom 0.3.4",
  "serde",
  "serde_json",
+ "sha2",
+ "subtle",
  "time",
  "tokio",
  "tower",

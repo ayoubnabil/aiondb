@@ -33,7 +33,6 @@ members = [
     "crates/aiondb-replication",
     "crates/aiondb-ha",
     "crates/aiondb-shard",
-    "crates/aiondb-admission",
     "crates/aiondb-gpu",
     "crates/aiondb-fragment-transport",
     "crates/aiondb-buffer-pool",
