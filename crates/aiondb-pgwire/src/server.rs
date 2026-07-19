@@ -807,37 +807,37 @@ impl<E: PgWireEngine + 'static> PgWireServer<E> {
                 "waiting for active connections to finish"
             );
 
-            let deadline = tokio::time::sleep(self.config.shutdown_timeout);
-            tokio::pin!(deadline);
+            // Await the connection tasks directly rather than busy-polling:
+            // each `JoinHandle` is itself the completion signal, so awaiting
+            // them parks the drain until either they all finish or the
+            // shutdown deadline elapses -- without burning a CPU core.
+            let timed_out = {
+                let deadline = tokio::time::sleep(self.config.shutdown_timeout);
+                tokio::pin!(deadline);
 
-            loop {
-                if active_tasks.is_empty() {
-                    break;
-                }
+                let wait_all = async {
+                    for task in &mut active_tasks {
+                        // Ignore join errors (panicked/aborted tasks); we only
+                        // care that the task has run to completion.
+                        let _ = task.await;
+                    }
+                };
+                tokio::pin!(wait_all);
 
                 tokio::select! {
-                    () = &mut deadline => {
-                        warn!(
-                            remaining = active_tasks.len(),
-                            "shutdown timeout reached, aborting remaining connections"
-                        );
-                        for h in &active_tasks {
-                            h.abort();
-                        }
-                        break;
-                    }
-                    () = async {
-                        // Wait for any one task to finish.
-                        for task in &mut active_tasks {
-                            if task.is_finished() {
-                                return;
-                            }
-                        }
-                        // If none are finished yet, yield and re-check.
-                        tokio::task::yield_now().await;
-                    } => {
-                        active_tasks.retain(|h| !h.is_finished());
-                    }
+                    () = &mut deadline => true,
+                    () = &mut wait_all => false,
+                }
+            };
+
+            if timed_out {
+                active_tasks.retain(|h| !h.is_finished());
+                warn!(
+                    remaining = active_tasks.len(),
+                    "shutdown timeout reached, aborting remaining connections"
+                );
+                for h in &active_tasks {
+                    h.abort();
                 }
             }
         }
