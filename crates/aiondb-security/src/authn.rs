@@ -54,6 +54,12 @@ pub enum TransportKind {
     InProcess,
     Network {
         tls: bool,
+        /// True when the listener that accepted this connection is guaranteed
+        /// to be reachable only over the loopback interface (e.g. bound
+        /// exclusively to `127.0.0.1`/`::1`). Such a transport may accept
+        /// password authentication without TLS, because there is no on-wire
+        /// exposure to intercept the cleartext credentials.
+        loopback: bool,
         peer_addr: Option<String>,
     },
 }
@@ -76,6 +82,15 @@ impl TransportInfo {
             TransportKind::InProcess => false,
             TransportKind::Network { tls, .. } => *tls,
         }
+    }
+
+    /// Whether the peer is guaranteed to be loopback-only. Loopback network
+    /// transports are trusted to carry cleartext password authentication even
+    /// when TLS is not negotiated. In-process transports are not considered
+    /// loopback for this purpose; they follow the trust/ephemeral rules.
+    #[must_use]
+    pub fn is_loopback(&self) -> bool {
+        matches!(&self.kind, TransportKind::Network { loopback: true, .. })
     }
 }
 
@@ -174,6 +189,7 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("127.0.0.1:5432".to_string()),
             },
         };
@@ -186,10 +202,37 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: false,
+                loopback: false,
                 peer_addr: None,
             },
         };
         assert!(!ti.tls_enabled());
+    }
+
+    // --- TransportInfo: is_loopback reflects the loopback flag ---
+    #[test]
+    fn transport_info_is_loopback() {
+        let loopback = TransportInfo {
+            kind: TransportKind::Network {
+                tls: false,
+                loopback: true,
+                peer_addr: Some("127.0.0.1:0".to_string()),
+            },
+        };
+        assert!(loopback.is_loopback());
+        assert!(!loopback.tls_enabled());
+
+        let remote = TransportInfo {
+            kind: TransportKind::Network {
+                tls: false,
+                loopback: false,
+                peer_addr: Some("10.0.0.1:0".to_string()),
+            },
+        };
+        assert!(!remote.is_loopback());
+
+        // In-process transports are not considered loopback.
+        assert!(!TransportInfo::in_process().is_loopback());
     }
 
     // --- AuthenticatedIdentity fields accessible ---
@@ -342,6 +385,7 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("10.0.0.1:1234".to_string()),
             },
         };
@@ -356,6 +400,7 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: false,
+                loopback: false,
                 peer_addr: None,
             },
         };
@@ -369,6 +414,7 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("[::1]:5432".to_string()),
             },
         };
@@ -397,6 +443,7 @@ mod tests {
         let ti = TransportInfo {
             kind: TransportKind::Network {
                 tls: false,
+                loopback: false,
                 peer_addr: Some("1.2.3.4:5678".to_string()),
             },
         };

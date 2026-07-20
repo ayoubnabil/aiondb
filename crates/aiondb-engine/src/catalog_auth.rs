@@ -195,8 +195,12 @@ impl CatalogAuthPolicy {
         transport: &TransportInfo,
     ) -> DbResult<AuthenticatedIdentity> {
         if let Ok(verifier) = ScramVerifier::from_password_hash_string(password_hash) {
+            // Cleartext passwords must not cross an unencrypted network. A
+            // loopback-only transport is exempt: the credentials never leave
+            // the host, so there is nothing on the wire to intercept.
             if self.security.require_tls_for_password
                 && !transport.tls_enabled()
+                && !transport.is_loopback()
                 && matches!(credential, Credential::CleartextPassword { .. })
             {
                 return Err(tls_required_for_password_auth());

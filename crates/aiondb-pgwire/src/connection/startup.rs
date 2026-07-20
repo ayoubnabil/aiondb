@@ -173,6 +173,10 @@ where
                         TransportInfo {
                             kind: TransportKind::Network {
                                 tls: self.tls,
+                                // The pgwire listener is not guaranteed to be
+                                // loopback-only, so it never claims the loopback
+                                // exemption from the TLS-for-password policy.
+                                loopback: false,
                                 peer_addr: self.peer_addr.clone(),
                             },
                         }

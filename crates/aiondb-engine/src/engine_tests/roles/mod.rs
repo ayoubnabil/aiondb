@@ -48,10 +48,34 @@ fn startup_with_network_password(user: &str, password: &str, tls: bool) -> Start
     }
 }
 
+fn loopback_transport() -> TransportInfo {
+    TransportInfo {
+        kind: TransportKind::Network {
+            tls: false,
+            loopback: true,
+            peer_addr: Some("127.0.0.1:0".to_owned()),
+        },
+    }
+}
+
+fn startup_with_loopback_password(user: &str, password: &str) -> StartupParams {
+    StartupParams {
+        database: "default".to_owned(),
+        application_name: Some("test".to_owned()),
+        options: BTreeMap::new(),
+        credential: Credential::CleartextPassword {
+            user: user.to_owned(),
+            password: SecretString::new(password.to_owned()),
+        },
+        transport: loopback_transport(),
+    }
+}
+
 fn network_transport(tls: bool) -> TransportInfo {
     TransportInfo {
         kind: TransportKind::Network {
             tls,
+            loopback: false,
             peer_addr: Some("127.0.0.1:5432".to_owned()),
         },
     }
@@ -324,6 +348,47 @@ fn startup_with_cleartext_password_for_scram_role_requires_tls_when_configured()
     engine
         .terminate(role_session)
         .expect("terminate role session");
+}
+
+#[test]
+fn startup_with_cleartext_password_over_loopback_bypasses_tls_requirement() {
+    let catalog = Arc::new(aiondb_catalog_store::CatalogStore::default());
+    let storage = Arc::new(aiondb_storage_engine::InMemoryStorage::new_without_wal());
+    let engine = tls_required_engine(catalog.clone(), storage);
+    let (session, _) = engine.startup(startup_params()).expect("startup");
+
+    engine
+        .execute_sql(&session, "CREATE ROLE loop_scram LOGIN PASSWORD 'secret'")
+        .expect("create role");
+
+    // A non-loopback network transport without TLS must still be rejected.
+    let err = engine
+        .startup(startup_with_network_password("loop_scram", "secret", false))
+        .expect_err("cleartext startup without TLS over the network should fail");
+    assert!(
+        format!("{err}").contains("TLS is required"),
+        "unexpected error: {err}"
+    );
+
+    // The same credentials over a loopback-only transport are accepted even
+    // though TLS is required for password auth: nothing crosses the wire.
+    let (role_session, info) = engine
+        .startup(startup_with_loopback_password("loop_scram", "secret"))
+        .expect("loopback cleartext startup should succeed");
+    assert_eq!(info.identity.user, "loop_scram");
+    engine
+        .terminate(role_session)
+        .expect("terminate role session");
+
+    // A wrong password over loopback is still rejected — the exemption only
+    // removes the TLS requirement, not authentication itself.
+    let err = engine
+        .startup(startup_with_loopback_password("loop_scram", "wrong"))
+        .expect_err("wrong password over loopback must still fail");
+    assert_eq!(
+        err.sqlstate(),
+        aiondb_core::SqlState::InvalidAuthorizationSpecification
+    );
 }
 
 #[test]

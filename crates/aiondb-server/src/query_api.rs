@@ -13,6 +13,9 @@ use axum::{Json, Router};
 use base64::Engine as _;
 use serde::Deserialize;
 use serde_json::json;
+use sha2::{Digest, Sha256};
+use subtle::ConstantTimeEq;
+use tokio::sync::{Mutex, OwnedMutexGuard};
 use tracing::{error, warn};
 
 use aiondb_engine::{
@@ -59,6 +62,36 @@ pub(crate) struct QueryApiTransactionSession {
     pub owner_user: String,
     pub database_name: String,
     pub last_activity: Instant,
+    /// Per-transaction lock held for the duration of every request that runs
+    /// statements on this transaction's session. It serializes concurrent HTTP
+    /// requests carrying the same `tx_id` so they cannot interleave statements
+    /// on the single shared session; requests on other transactions use a
+    /// distinct lock and never block on this one.
+    pub lock: Arc<Mutex<()>>,
+    /// SHA-256 digest of the basic-auth credentials (and user name) that opened
+    /// the transaction, used as a constant-time fast path to skip the expensive
+    /// full startup re-authentication on subsequent requests. It never contains
+    /// the plaintext password and is dropped together with the transaction
+    /// entry.
+    pub credential_digest: [u8; 32],
+}
+
+/// Domain-separation prefix so the credential digest can never collide with an
+/// unrelated SHA-256 input.
+const QUERY_API_CREDENTIAL_DIGEST_DOMAIN: &[u8] = b"aiondb-query-api-tx-credential\0";
+
+/// Compute the cached credential digest from the presented basic-auth user and
+/// password. A length-prefixed, domain-separated encoding removes any
+/// ambiguity between the `user` and `password` boundaries. The plaintext
+/// password is consumed only to produce the one-way digest.
+fn query_api_credential_digest(user: &str, password: &str) -> [u8; 32] {
+    let mut hasher = Sha256::new();
+    hasher.update(QUERY_API_CREDENTIAL_DIGEST_DOMAIN);
+    hasher.update(user.len().to_le_bytes());
+    hasher.update(user.as_bytes());
+    hasher.update(password.len().to_le_bytes());
+    hasher.update(password.as_bytes());
+    hasher.finalize().into()
 }
 
 pub(crate) fn routes() -> Router<Arc<ObservabilityState>> {
@@ -199,6 +232,10 @@ async fn tx_begin_handler(
 
     let engine = Arc::clone(state.server.engine());
     let owner_user = identity.user.clone();
+    // Capture a one-way digest of the credentials before `identity` is moved
+    // into startup, so later requests on this transaction can be validated
+    // against it without re-running the full authentication.
+    let credential_digest = query_api_credential_digest(&identity.user, &identity.password);
     let (session, _) =
         match startup_query_api_session(&engine, database_name.clone(), identity).await {
             Ok(session) => session,
@@ -278,6 +315,8 @@ async fn tx_begin_handler(
                 owner_user,
                 database_name,
                 last_activity: Instant::now(),
+                lock: Arc::new(Mutex::new(())),
+                credential_digest,
             },
         )
     };
@@ -391,9 +430,12 @@ async fn tx_continue_handler(
     if let Err(response) = validate_statement_batch(&body.statements, true) {
         return response;
     }
-    let session =
+    // `_tx_guard` holds the per-transaction lock for the whole request so
+    // concurrent requests on the same tx_id cannot interleave statements on the
+    // shared session.
+    let (session, _tx_guard) =
         match authorize_existing_transaction(&state, &database_name, &tx_id, identity).await {
-            Ok(session) => session,
+            Ok(pair) => pair,
             Err(response) => return response,
         };
     let engine = Arc::clone(state.server.engine());
@@ -455,9 +497,12 @@ async fn tx_id_commit_handler(
     if let Err(response) = validate_statement_batch(&body.statements, true) {
         return response;
     }
-    let session =
+    // `_tx_guard` holds the per-transaction lock for the whole request so
+    // concurrent requests on the same tx_id cannot interleave statements on the
+    // shared session.
+    let (session, _tx_guard) =
         match authorize_existing_transaction(&state, &database_name, &tx_id, identity).await {
-            Ok(session) => session,
+            Ok(pair) => pair,
             Err(response) => return response,
         };
     let engine = Arc::clone(state.server.engine());
@@ -522,9 +567,12 @@ async fn tx_rollback_handler(
     if let Err(response) = validate_tx_id(&tx_id) {
         return response;
     }
-    let session =
+    // `_tx_guard` holds the per-transaction lock for the whole request so
+    // concurrent requests on the same tx_id cannot interleave statements on the
+    // shared session.
+    let (session, _tx_guard) =
         match authorize_existing_transaction(&state, &database_name, &tx_id, identity).await {
-            Ok(session) => session,
+            Ok(pair) => pair,
             Err(response) => return response,
         };
     let engine = Arc::clone(state.server.engine());
@@ -649,9 +697,16 @@ async fn startup_query_api_session(
             user: identity.user,
             password: SecretString::new(identity.password),
         },
+        // The observability HTTP listener is bind-refused on any non-loopback
+        // address (see `enforce_observability_bind_policy` in main.rs), so it
+        // carries no TLS yet is guaranteed loopback-only. Report the transport
+        // honestly — `tls: false` with `loopback: true` — instead of forging a
+        // TLS flag: the engine's `require_tls_for_password` policy then accepts
+        // the cleartext basic-auth credentials solely because the peer is local.
         transport: TransportInfo {
             kind: TransportKind::Network {
-                tls: true,
+                tls: false,
+                loopback: true,
                 peer_addr: Some("127.0.0.1:0".to_owned()),
             },
         },
@@ -733,48 +788,76 @@ fn execute_statements_request(
     Ok(out)
 }
 
+/// Validate a request against an existing transaction and return its session
+/// together with an owned guard on the transaction's per-request lock. The
+/// caller must keep the guard alive for the whole request so that concurrent
+/// requests carrying the same `tx_id` serialize on the shared session.
 async fn authorize_existing_transaction(
     state: &Arc<ObservabilityState>,
     database_name: &str,
     tx_id: &str,
     identity: QueryApiIdentity,
-) -> Result<SessionHandle, axum::response::Response> {
+) -> Result<(SessionHandle, OwnedMutexGuard<()>), axum::response::Response> {
     let engine = Arc::clone(state.server.engine());
     terminate_transaction_sessions(
         engine.as_ref(),
         evict_expired_query_api_transactions(state, Instant::now()).await,
     );
 
-    let tx = {
+    let entry = {
         let sessions = state.query_api_transactions.lock().await;
-        sessions.get(tx_id).map(|tx| QueryApiTransactionSession {
-            session: tx.session.clone(),
-            owner_user: tx.owner_user.clone(),
-            database_name: tx.database_name.clone(),
-            last_activity: tx.last_activity,
+        sessions.get(tx_id).map(|tx| {
+            (
+                tx.session.clone(),
+                tx.owner_user.clone(),
+                tx.database_name.clone(),
+                Arc::clone(&tx.lock),
+                tx.credential_digest,
+            )
         })
     };
-    let Some(tx) = tx else {
+    let Some((session, owner_user, tx_database_name, lock, credential_digest)) = entry else {
         return Err((
             StatusCode::NOT_FOUND,
             Json(json!({"error": "transaction not found"})),
         )
             .into_response());
     };
-    if tx.database_name != database_name || tx.owner_user != identity.user {
+    if tx_database_name != database_name || owner_user != identity.user {
         return Err(unauthorized());
     }
 
-    let validation_session =
-        match startup_query_api_session(&engine, database_name.to_owned(), identity).await {
-            Ok(session) => session,
-            Err(response) => return Err(response),
-        };
-    let _ = engine.terminate(validation_session.0);
+    // Serialize every request that touches this transaction's session. The
+    // guard is held through the returned value until the caller's request
+    // completes; requests on other transactions use distinct locks and never
+    // block on this one.
+    let guard = lock.lock_owned().await;
+
+    // Fast path: if the presented credentials hash to the cached digest, the
+    // request is authenticated by the same principal that opened the
+    // transaction, so we can skip the expensive full startup re-authentication
+    // (SCRAM PBKDF2). The comparison is constant time to avoid leaking the
+    // digest through timing.
+    let presented_digest = query_api_credential_digest(&identity.user, &identity.password);
+    if credential_digest[..]
+        .ct_eq(&presented_digest[..])
+        .unwrap_u8()
+        != 1
+    {
+        // Digest mismatch: fall back to the full authentication path. This is
+        // never weakened — if authentication fails the request is rejected.
+        let validation_session =
+            match startup_query_api_session(&engine, database_name.to_owned(), identity).await {
+                Ok(session) => session,
+                Err(response) => return Err(response),
+            };
+        let _ = engine.terminate(validation_session.0);
+    }
+
     if let Some(transaction) = state.query_api_transactions.lock().await.get_mut(tx_id) {
         transaction.last_activity = Instant::now();
     }
-    Ok(tx.session)
+    Ok((session, guard))
 }
 
 async fn evict_expired_query_api_transactions(
@@ -1289,4 +1372,50 @@ fn hex_encode(bytes: &[u8]) -> String {
         let _ = write!(out, "{byte:02x}");
     }
     out
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn credential_digest_is_stable_for_same_inputs() {
+        let a = query_api_credential_digest("admin", "StrongPass123!");
+        let b = query_api_credential_digest("admin", "StrongPass123!");
+        assert_eq!(a, b);
+        // Digest matches itself in constant time.
+        assert_eq!(a[..].ct_eq(&b[..]).unwrap_u8(), 1);
+    }
+
+    #[test]
+    fn credential_digest_differs_on_password_change() {
+        let a = query_api_credential_digest("admin", "StrongPass123!");
+        let b = query_api_credential_digest("admin", "StrongPass123?");
+        assert_ne!(a, b);
+        assert_eq!(a[..].ct_eq(&b[..]).unwrap_u8(), 0);
+    }
+
+    #[test]
+    fn credential_digest_differs_on_user_change() {
+        let a = query_api_credential_digest("admin", "StrongPass123!");
+        let b = query_api_credential_digest("root", "StrongPass123!");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn credential_digest_is_not_ambiguous_across_user_password_boundary() {
+        // Length prefixing prevents ("ab", "c") from colliding with ("a", "bc").
+        let a = query_api_credential_digest("ab", "c");
+        let b = query_api_credential_digest("a", "bc");
+        assert_ne!(a, b);
+    }
+
+    #[test]
+    fn credential_digest_never_contains_plaintext_password() {
+        let password = "SuperSecretValue!";
+        let digest = query_api_credential_digest("admin", password);
+        assert!(!hex_encode(&digest).contains(&hex_encode(password.as_bytes())));
+        // The digest is a fixed-size SHA-256 output.
+        assert_eq!(digest.len(), 32);
+    }
 }

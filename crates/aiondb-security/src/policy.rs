@@ -232,6 +232,7 @@ mod tests {
         let network_transport = TransportInfo {
             kind: crate::TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("10.0.0.1:1234".to_string()),
             },
         };

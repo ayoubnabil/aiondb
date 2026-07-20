@@ -31,6 +31,7 @@ fn startup_with_network_password(user: &str, password: &str, tls: bool) -> Start
         transport: TransportInfo {
             kind: TransportKind::Network {
                 tls,
+                loopback: false,
                 peer_addr: Some("127.0.0.1:5432".to_owned()),
             },
         },

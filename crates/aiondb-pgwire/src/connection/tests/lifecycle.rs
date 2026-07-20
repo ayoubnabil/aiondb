@@ -1286,6 +1286,7 @@ async fn startup_propagates_peer_addr_to_engine() {
         TransportInfo {
             kind: TransportKind::Network {
                 tls: false,
+                loopback: false,
                 peer_addr: Some("127.0.0.1:55432".to_owned()),
             },
         }

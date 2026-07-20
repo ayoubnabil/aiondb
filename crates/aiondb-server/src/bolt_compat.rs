@@ -1549,6 +1549,7 @@ fn authenticate_hello(
         transport: TransportInfo {
             kind: TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("127.0.0.1:7687".to_owned()),
             },
         },

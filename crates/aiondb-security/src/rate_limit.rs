@@ -941,6 +941,7 @@ mod tests {
         TransportInfo {
             kind: crate::TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some(peer_addr.to_owned()),
             },
         }
@@ -1033,6 +1034,7 @@ mod tests {
         let ti = TransportInfo {
             kind: crate::TransportKind::Network {
                 tls: true,
+                loopback: false,
                 peer_addr: Some("10.0.0.1:4321".to_string()),
             },
         };
@@ -1047,6 +1049,7 @@ mod tests {
         let ti = TransportInfo {
             kind: crate::TransportKind::Network {
                 tls: false,
+                loopback: false,
                 peer_addr: None,
             },
         };

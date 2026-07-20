@@ -2108,9 +2108,15 @@ fn run_offline_backup_command(
         credential,
         aiondb_engine::Credential::CleartextPassword { .. }
     ) {
+        // Offline backup/restore runs entirely in-process against a local
+        // data directory; there is no network. Report the transport honestly as
+        // loopback (never TLS) so `require_tls_for_password` accepts the
+        // bootstrap password because the peer is local, not because of a forged
+        // TLS flag.
         TransportInfo {
             kind: TransportKind::Network {
-                tls: true,
+                tls: false,
+                loopback: true,
                 peer_addr: Some("127.0.0.1:0".to_owned()),
             },
         }

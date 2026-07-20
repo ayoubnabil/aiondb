@@ -94,6 +94,7 @@ fn startup_authentication_audits_issued_scram_challenge() {
             &TransportInfo {
                 kind: TransportKind::Network {
                     tls: true,
+                    loopback: false,
                     peer_addr: Some("127.0.0.1:5432".to_owned()),
                 },
             },
