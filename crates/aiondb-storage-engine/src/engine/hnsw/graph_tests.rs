@@ -1690,3 +1690,152 @@ fn bulk_build_timing_10k_vectors() {
         "10k-vector HNSW build: bulk {bulk_elapsed:?}, sequential inserts {sequential_elapsed:?}"
     );
 }
+
+/// Set of tuple ids reachable from the entry point by following neighbor
+/// edges across every layer. Used to verify delete-repair keeps the graph
+/// connected instead of stranding the deleted node's former neighbors.
+fn reachable_from_entry(index: &HnswIndex) -> std::collections::HashSet<TupleId> {
+    let mut reached = std::collections::HashSet::new();
+    let mut stack = Vec::new();
+    if let Some(ep) = index.entry_point {
+        if index.nodes.contains_key(&ep) {
+            reached.insert(ep);
+            stack.push(ep);
+        }
+    }
+    while let Some(id) = stack.pop() {
+        if let Some(node) = index.nodes.get(&id) {
+            for layer in &node.neighbors {
+                for &neighbor in layer {
+                    if index.nodes.contains_key(&neighbor) && reached.insert(neighbor) {
+                        stack.push(neighbor);
+                    }
+                }
+            }
+        }
+    }
+    reached
+}
+
+#[test]
+fn remove_repairs_cross_cluster_connectivity() {
+    // Two dense clusters joined only through a short chain of bridge nodes.
+    // Deleting every bridge would, without the repair, leave the second
+    // cluster unreachable from the entry point. The repair re-links each
+    // bridge's former neighbors, so the surviving nodes stay connected.
+    let table_desc = make_table_desc_with_dims(2);
+    let index_desc = make_index_desc();
+    let mut index = HnswIndex::new(index_desc, 8, 64);
+
+    // Cluster A near the origin (ids 1..=12).
+    for id in 1..=12u64 {
+        let jitter = deterministic_vector(id, 2);
+        let row = make_row(id as i32, vec![jitter[0] * 0.5, jitter[1] * 0.5]);
+        index
+            .insert_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+    // Bridge nodes on the line between the clusters (ids 13, 14, 15).
+    let bridge_ids = [13u64, 14, 15];
+    for (offset, &id) in bridge_ids.iter().enumerate() {
+        let coord = 33.0 + (offset as f32) * 17.0;
+        let row = make_row(id as i32, vec![coord, coord]);
+        index
+            .insert_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+    // Cluster B near (100, 100) (ids 16..=27).
+    for id in 16..=27u64 {
+        let jitter = deterministic_vector(id, 2);
+        let row = make_row(id as i32, vec![100.0 + jitter[0], 100.0 + jitter[1]]);
+        index
+            .insert_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+
+    // Delete the bridges from cluster A outward toward cluster B.
+    // `remove_tuple` ignores the row vector, so a placeholder is fine.
+    for (offset, &id) in bridge_ids.iter().enumerate() {
+        let coord = 33.0 + (offset as f32) * 17.0;
+        let row = make_row(id as i32, vec![coord, coord]);
+        index
+            .remove_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+
+    // Every surviving node must still be reachable from the entry point.
+    let reachable = reachable_from_entry(&index);
+    let survivors: std::collections::HashSet<TupleId> =
+        (1..=12u64).chain(16..=27u64).map(TupleId::new).collect();
+    for id in &survivors {
+        assert!(
+            reachable.contains(id),
+            "survivor {id:?} unreachable from entry point after bridge deletion"
+        );
+    }
+
+    // A kNN query at a cluster-B point must still return that point, which
+    // requires the search to cross the repaired A->B edges.
+    let jitter = deterministic_vector(20, 2);
+    let query = vec![100.0 + jitter[0], 100.0 + jitter[1]];
+    let (results, _stats) = index.search(&query, 5, 64);
+    assert!(
+        results.contains(&TupleId::new(20)),
+        "nearest cluster-B survivor was not found after bridge deletion: {results:?}"
+    );
+}
+
+#[test]
+fn remove_under_churn_keeps_graph_connected_and_findable() {
+    // Delete a batch of nodes on the paths between many clusters, then
+    // assert both connectivity (reachability from the entry point) and
+    // recall (each survivor is still returned as its own nearest match).
+    let dims = 8usize;
+    let table_desc = make_table_desc_with_dims(dims as u32);
+    let index_desc = make_index_desc();
+    let mut index = HnswIndex::new(index_desc, 8, 64);
+
+    let count = 48u64;
+    let vectors: Vec<Vec<f32>> = (1..=count)
+        .map(|id| deterministic_vector(id, dims))
+        .collect();
+    for (idx, vector) in vectors.iter().enumerate() {
+        let id = idx as u64 + 1;
+        let row = make_row(id as i32, vector.clone());
+        index
+            .insert_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+
+    // Delete every third node (a batch spread across the graph).
+    let deleted: Vec<u64> = (1..=count).filter(|id| id % 3 == 0).collect();
+    for &id in &deleted {
+        let row = make_row(id as i32, vectors[(id - 1) as usize].clone());
+        index
+            .remove_tuple(&table_desc, TupleId::new(id), &row)
+            .unwrap();
+    }
+
+    let survivor_ids: Vec<u64> = (1..=count).filter(|id| id % 3 != 0).collect();
+
+    // Connectivity: all survivors reachable from the entry point.
+    let reachable = reachable_from_entry(&index);
+    assert_eq!(reachable.len(), survivor_ids.len());
+    for &id in &survivor_ids {
+        assert!(
+            reachable.contains(&TupleId::new(id)),
+            "survivor {id} unreachable from entry point after churn"
+        );
+    }
+
+    // Recall: each survivor is still its own nearest neighbor.
+    for &id in &survivor_ids {
+        let query = &vectors[(id - 1) as usize];
+        let (results, _stats) = index.search(query, 1, 64);
+        assert_eq!(
+            results.first().copied(),
+            Some(TupleId::new(id)),
+            "survivor {id} was not its own nearest match after churn"
+        );
+    }
+}

@@ -1798,6 +1798,14 @@ impl HnswIndex {
             }
         }
 
+        // Re-link the orphaned neighbors to each other so the local graph
+        // stays navigable. Simply unlinking `tuple_id` above leaves the
+        // former neighbors with one fewer edge each and no replacement,
+        // which erodes connectivity (and recall) under delete/insert churn
+        // until a REINDEX. The repair is bounded: it only reconsiders the
+        // edges of `tuple_id`'s direct neighbors (audit storage B-2).
+        self.repair_neighbor_links_after_removal(tuple_id, &node);
+
         // If this was the entry point, pick the surviving node with the
         // largest layer count rather than an arbitrary `HashMap::keys().next()`
         // collapse recall on the rest of the graph (audit storage B-2).
@@ -1815,6 +1823,128 @@ impl HnswIndex {
 
         self.stat_total_deletes.fetch_add(1, Ordering::Relaxed);
         Ok(())
+    }
+
+    /// Repair the graph after `removed_id` (whose former state is
+    /// `removed_node`) has been physically unlinked from its neighbors.
+    ///
+    /// Standard HNSW delete-repair: on each layer the removed node
+    /// participated in, every former neighbor `N` loses the edge to the
+    /// deleted node. To avoid the neighborhood fragmenting, we offer `N`
+    /// the *other* former neighbors of the deleted node as candidate
+    /// edges, then re-run the same neighbor-selection heuristic used at
+    /// build time over `N`'s current neighbors plus those candidates. The
+    /// selection respects the per-layer connection cap (`m_max0` on layer
+    /// 0, `m` above). Newly accepted edges are made symmetric, mirroring
+    /// the insert path (reverse edge added, then the far endpoint pruned
+    /// back to the cap if it overflows).
+    ///
+    /// Distances reuse the index's [`DistanceContext`] machinery exactly
+    /// as the build path does, so quantized / compact vectors are honored
+    /// without hand-rolled distance code. The work is bounded to the
+    /// deleted node's direct neighbors (and their one-hop reverse links);
+    /// there is no global rebuild.
+    fn repair_neighbor_links_after_removal(
+        &mut self,
+        removed_id: TupleId,
+        removed_node: &HnswNode,
+    ) {
+        for (layer, orphans) in removed_node.neighbors.iter().enumerate() {
+            if orphans.is_empty() {
+                continue;
+            }
+            let max_connections = if layer == 0 {
+                self.params.m_max0
+            } else {
+                self.params.m
+            };
+            for &n_id in orphans {
+                if n_id == removed_id {
+                    continue;
+                }
+                // Re-select `N`'s neighbor list from its current neighbors
+                // plus the deleted node's other former neighbors. All the
+                // borrows here are immutable, so the probe and the
+                // `pair_distance` closure can coexist; the owned `selected`
+                // list is applied afterwards.
+                let selected: Vec<TupleId> = {
+                    let Some(n_node) = self.nodes.get(&n_id) else {
+                        continue;
+                    };
+                    if layer >= n_node.neighbors.len() {
+                        continue;
+                    }
+                    let mut candidate_ids: Vec<TupleId> = Vec::new();
+                    for &c in &n_node.neighbors[layer] {
+                        if c != n_id && c != removed_id && !candidate_ids.contains(&c) {
+                            candidate_ids.push(c);
+                        }
+                    }
+                    for &c in orphans {
+                        if c != n_id
+                            && c != removed_id
+                            && self.nodes.contains_key(&c)
+                            && !candidate_ids.contains(&c)
+                        {
+                            candidate_ids.push(c);
+                        }
+                    }
+                    if candidate_ids.is_empty() {
+                        continue;
+                    }
+                    let Some(probe) = self.build_probe_for_stored_node(n_node) else {
+                        continue;
+                    };
+                    let mut scored: Vec<(TupleId, f32)> = candidate_ids
+                        .iter()
+                        .filter_map(|&c| self.nodes.get(&c).map(|other| (c, probe.evaluate(other))))
+                        .collect();
+                    scored.sort_unstable_by(|a, b| {
+                        a.1.partial_cmp(&b.1).unwrap_or(std::cmp::Ordering::Equal)
+                    });
+                    // Mirror the build path: simple top-M on the dense lower
+                    // layers, the diversifying Algorithm 4 heuristic above.
+                    if layer <= 2 {
+                        scored
+                            .iter()
+                            .take(max_connections)
+                            .map(|&(id, _)| id)
+                            .collect()
+                    } else {
+                        search::select_neighbors_heuristic(&scored, max_connections, |a, b| {
+                            self.pair_distance(a, b)
+                        })
+                        .into_iter()
+                        .map(|(id, _)| id)
+                        .collect()
+                    }
+                };
+
+                if let Some(n_node) = self.nodes.get_mut(&n_id) {
+                    if layer < n_node.neighbors.len() {
+                        n_node.neighbors[layer] = selected.clone();
+                    }
+                }
+
+                // Make the (possibly new) edges symmetric. Re-inserting an
+                // edge `N` already had is a no-op thanks to the dedup, so
+                // only genuinely new reverse links grow a far endpoint's
+                // list and trigger a bounded prune back to the cap.
+                for &m_id in &selected {
+                    if m_id == n_id {
+                        continue;
+                    }
+                    if let Some(neighbor) = self.nodes.get_mut(&m_id) {
+                        if layer < neighbor.neighbors.len() {
+                            neighbor_list_insert(&mut neighbor.neighbors[layer], n_id);
+                            if neighbor.neighbors[layer].len() > max_connections {
+                                self.prune_connections(m_id, layer, max_connections);
+                            }
+                        }
+                    }
+                }
+            }
+        }
     }
 
     /// Estimate the byte cost of a single node with the given vector
