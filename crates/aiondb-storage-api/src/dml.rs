@@ -2,8 +2,8 @@
 
 use std::time::Duration;
 
+use aiondb_core::graph_contracts::{GraphStats, NeighborCursor, OwnedCursor};
 use aiondb_core::{ColumnId, DbError, DbResult, IndexId, RelationId, Row, TupleId, TxnId, Value};
-use aiondb_graph_api::{GraphStats, NeighborCursor, OwnedCursor};
 use aiondb_tx::Snapshot;
 
 use crate::{KeyRange, TupleStream};

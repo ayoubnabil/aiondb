@@ -19,6 +19,7 @@ pub mod convert;
 pub mod data_type;
 pub mod error;
 pub mod fk;
+pub mod graph_contracts;
 pub mod identity;
 pub mod ids;
 pub mod network;
