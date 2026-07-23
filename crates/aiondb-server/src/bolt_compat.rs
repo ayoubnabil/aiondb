@@ -1546,10 +1546,12 @@ fn authenticate_hello(
             user: hello.principal.clone().expect("checked principal"),
             password: SecretString::new(hello.credentials.clone().expect("checked credentials")),
         },
+        // The Bolt listener is refused on any non-loopback bind at startup,
+        // so report the transport honestly instead of pretending TLS is on.
         transport: TransportInfo {
             kind: TransportKind::Network {
-                tls: true,
-                loopback: false,
+                tls: false,
+                loopback: true,
                 peer_addr: Some("127.0.0.1:7687".to_owned()),
             },
         },
