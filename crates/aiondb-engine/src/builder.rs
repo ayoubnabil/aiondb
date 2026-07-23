@@ -1053,7 +1053,7 @@ fn write_replication_metadata_atomic(path: &Path, bytes: &[u8], label: &str) -> 
 fn storage_backend_spec(data_dir: &Path, runtime_config: &RuntimeConfig) -> StorageBackendSpec {
     match runtime_config.storage.backend {
         StorageBackend::InMemory => StorageBackendSpec::InMemory {
-            memory_limit_bytes: None,
+            memory_limit_bytes: resolved_memory_limit_bytes(runtime_config),
         },
         StorageBackend::Durable => {
             StorageBackendSpec::durable(durable_storage_options(data_dir, runtime_config))
@@ -1124,7 +1124,19 @@ fn durable_storage_options(data_dir: &Path, runtime_config: &RuntimeConfig) -> S
     };
     storage_options.max_open_files = runtime_config.storage.max_open_files;
     storage_options.min_wal_keep_segments = runtime_config.replication.wal_keep_segments;
+    storage_options.memory_limit_bytes = resolved_memory_limit_bytes(runtime_config);
+    storage_options.eviction_threshold_percent = runtime_config.storage.eviction_threshold_percent;
     storage_options
+}
+
+/// Resolve the configured storage memory budget against detected system RAM.
+/// Without a budget the engine keeps every row resident and never spills
+/// cold tables to the paged store.
+fn resolved_memory_limit_bytes(runtime_config: &RuntimeConfig) -> Option<u64> {
+    runtime_config
+        .storage
+        .memory_limit
+        .resolve(aiondb_config::sys::total_system_memory())
 }
 
 #[cfg(not(test))]

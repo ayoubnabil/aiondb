@@ -175,6 +175,25 @@ fn load_from_map(entries: HashMap<String, String>) -> DbResult<RuntimeConfig> {
             "AIONDB_STORAGE_INDEX_POOL_FRAMES" => {
                 config.storage.index_pool_frames = parse_usize(key, value)?;
             }
+            "AIONDB_STORAGE_MEMORY_LIMIT" => {
+                config.storage.memory_limit = crate::storage::StorageMemoryLimit::parse(value)
+                    .ok_or_else(|| {
+                        DbError::internal(format!(
+                            "invalid {key}: expected 'auto', 'unlimited', or a positive \
+                             size such as 1073741824, 512MB, 4GB (got '{value}')"
+                        ))
+                    })?;
+            }
+            "AIONDB_STORAGE_EVICTION_THRESHOLD_PERCENT" => {
+                let percent = parse_u64(key, value)?;
+                if !(1..=99).contains(&percent) {
+                    return Err(DbError::internal(format!(
+                        "invalid {key}: must be between 1 and 99 (got '{value}')"
+                    )));
+                }
+                config.storage.eviction_threshold_percent = u8::try_from(percent)
+                    .map_err(|_| DbError::internal(format!("invalid {key}: '{value}'")))?;
+            }
             "AIONDB_STORAGE_DURABLE_WAL_COMMIT_POLICY" => {
                 config.storage.durable_wal_commit_policy =
                     parse_durable_wal_commit_policy(key, value)?;

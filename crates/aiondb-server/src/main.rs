@@ -1629,6 +1629,8 @@ const CONFIG_FILE_KNOWN_KEYS: &[&str] = &[
     "AIONDB_STORAGE_INDEX_POOL_FRAMES",
     "AIONDB_STORAGE_DURABLE_WAL_COMMIT_POLICY",
     "AIONDB_STORAGE_WAL_GROUP_COMMIT_DELAY_MICROS",
+    "AIONDB_STORAGE_MEMORY_LIMIT",
+    "AIONDB_STORAGE_EVICTION_THRESHOLD_PERCENT",
     // PgWire.
     "AIONDB_PGWIRE_LISTEN_ADDR",
     "AIONDB_PGWIRE_MAX_CONNECTIONS",
@@ -1890,6 +1892,11 @@ AIONDB_OBSERVABILITY_PORT={observability_port}
 # Rotate or remove these credentials once real roles exist.
 AIONDB_BOOTSTRAP_USER={user}
 AIONDB_BOOTSTRAP_PASSWORD={password}
+
+# Memory budget for resident table data; cold tables spill to the paged
+# store beyond it. 'auto' = 25% of system RAM (256 MiB floor);
+# 'unlimited' disables spill; or an explicit size such as 512MB / 4GB.
+# AIONDB_STORAGE_MEMORY_LIMIT=auto
 
 # Persistent storage requires a LUKS/dm-crypt encrypted filesystem.
 # Uncomment to accept UNENCRYPTED storage (development only):

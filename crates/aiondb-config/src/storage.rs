@@ -82,6 +82,70 @@ impl DurableWalCommitPolicy {
     }
 }
 
+/// Budget for keeping table data resident in memory before cold tables are
+/// evicted to the paged store.
+///
+/// `Auto` derives the budget from total system RAM at startup; `Unlimited`
+/// disables eviction entirely (all rows stay in RAM, the pre-v0.5 behavior);
+/// `Bytes(n)` is an explicit budget.
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub enum StorageMemoryLimit {
+    Auto,
+    Unlimited,
+    Bytes(u64),
+}
+
+impl StorageMemoryLimit {
+    /// Parse a user-supplied limit: `auto`, `unlimited`/`off`/`none`, plain
+    /// bytes, or a value with a binary suffix (`512MB`, `4GB`, `1024KB`).
+    #[must_use]
+    pub fn parse(value: &str) -> Option<Self> {
+        let normalized = value.trim().to_ascii_lowercase();
+        match normalized.as_str() {
+            "auto" => return Some(Self::Auto),
+            "unlimited" | "off" | "none" => return Some(Self::Unlimited),
+            _ => {}
+        }
+        let (digits, multiplier) = if let Some(rest) = normalized
+            .strip_suffix("kb")
+            .or_else(|| normalized.strip_suffix("kib"))
+            .or_else(|| normalized.strip_suffix('k'))
+        {
+            (rest, 1024u64)
+        } else if let Some(rest) = normalized
+            .strip_suffix("mb")
+            .or_else(|| normalized.strip_suffix("mib"))
+            .or_else(|| normalized.strip_suffix('m'))
+        {
+            (rest, 1024 * 1024)
+        } else if let Some(rest) = normalized
+            .strip_suffix("gb")
+            .or_else(|| normalized.strip_suffix("gib"))
+            .or_else(|| normalized.strip_suffix('g'))
+        {
+            (rest, 1024 * 1024 * 1024)
+        } else {
+            (normalized.as_str(), 1)
+        };
+        let amount: u64 = digits.trim().parse().ok()?;
+        let bytes = amount.checked_mul(multiplier)?;
+        (bytes > 0).then_some(Self::Bytes(bytes))
+    }
+
+    /// Resolve to a concrete engine budget. `Auto` takes 25% of the detected
+    /// total RAM with a 256 MiB floor; when detection fails it falls back to
+    /// `Unlimited` so startup never guesses a budget out of thin air.
+    #[must_use]
+    pub fn resolve(self, total_system_memory: Option<u64>) -> Option<u64> {
+        const AUTO_FLOOR_BYTES: u64 = 256 * 1024 * 1024;
+        match self {
+            Self::Unlimited => None,
+            Self::Bytes(bytes) => Some(bytes),
+            Self::Auto => total_system_memory.map(|total| (total / 4).max(AUTO_FLOOR_BYTES)),
+        }
+    }
+}
+
 #[derive(Clone, Debug, Eq, PartialEq)]
 pub struct StorageConfig {
     pub backend: StorageBackend,
@@ -94,6 +158,9 @@ pub struct StorageConfig {
     /// Percentage of `memory_limit_bytes` at which proactive eviction of cold
     /// table data to the paged store begins. Valid range: 1..=99. Default: 70.
     pub eviction_threshold_percent: u8,
+    /// Memory budget for resident table data; cold tables spill to the paged
+    /// store beyond it. Default: `Auto` (25% of system RAM, 256 MiB floor).
+    pub memory_limit: StorageMemoryLimit,
     /// WAL durability policy for the default durable backend. `Always` fsyncs
     /// every commit; `Every(N)` fsyncs one commit in N; `Never` flushes without
     /// fsync. Non-`Always` policies are intended for benchmarks/dev only.
@@ -114,6 +181,7 @@ impl Default for StorageConfig {
             snapshot_pool_frames: DEFAULT_STORAGE_SNAPSHOT_POOL_FRAMES,
             index_pool_frames: DEFAULT_STORAGE_INDEX_POOL_FRAMES,
             eviction_threshold_percent: DEFAULT_STORAGE_EVICTION_THRESHOLD_PERCENT,
+            memory_limit: StorageMemoryLimit::Auto,
             durable_wal_commit_policy: DEFAULT_STORAGE_DURABLE_WAL_COMMIT_POLICY,
             wal_group_commit_delay_micros: DEFAULT_STORAGE_WAL_GROUP_COMMIT_DELAY_MICROS,
         }
@@ -128,6 +196,50 @@ mod tests {
     fn default_backend_is_durable() {
         let cfg = StorageConfig::default();
         assert_eq!(cfg.backend, DEFAULT_STORAGE_BACKEND);
+    }
+
+    #[test]
+    fn memory_limit_parses_keywords_and_sizes() {
+        assert_eq!(
+            StorageMemoryLimit::parse("auto"),
+            Some(StorageMemoryLimit::Auto)
+        );
+        assert_eq!(
+            StorageMemoryLimit::parse("Unlimited"),
+            Some(StorageMemoryLimit::Unlimited)
+        );
+        assert_eq!(
+            StorageMemoryLimit::parse("1073741824"),
+            Some(StorageMemoryLimit::Bytes(1024 * 1024 * 1024))
+        );
+        assert_eq!(
+            StorageMemoryLimit::parse("512MB"),
+            Some(StorageMemoryLimit::Bytes(512 * 1024 * 1024))
+        );
+        assert_eq!(
+            StorageMemoryLimit::parse("4GiB"),
+            Some(StorageMemoryLimit::Bytes(4 * 1024 * 1024 * 1024))
+        );
+        assert_eq!(StorageMemoryLimit::parse("0"), None);
+        assert_eq!(StorageMemoryLimit::parse("chunky"), None);
+    }
+
+    #[test]
+    fn memory_limit_auto_resolves_from_system_ram() {
+        let auto = StorageMemoryLimit::Auto;
+        assert_eq!(
+            auto.resolve(Some(16 * 1024 * 1024 * 1024)),
+            Some(4 * 1024 * 1024 * 1024)
+        );
+        // Floor kicks in on small machines.
+        assert_eq!(
+            auto.resolve(Some(512 * 1024 * 1024)),
+            Some(256 * 1024 * 1024)
+        );
+        // Detection failure keeps the previous unlimited behavior.
+        assert_eq!(auto.resolve(None), None);
+        assert_eq!(StorageMemoryLimit::Unlimited.resolve(Some(1)), None);
+        assert_eq!(StorageMemoryLimit::Bytes(42).resolve(Some(1)), Some(42));
     }
 
     #[test]
@@ -439,6 +551,7 @@ mod tests {
             snapshot_pool_frames: 0,
             index_pool_frames: 0,
             eviction_threshold_percent: 0,
+            memory_limit: StorageMemoryLimit::Unlimited,
             durable_wal_commit_policy: DurableWalCommitPolicy::Never,
             wal_group_commit_delay_micros: 0,
         };
